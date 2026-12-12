@@ -73,3 +73,29 @@ export function compareText(errData, errPinn) {
       : `${ratio < 10 ? ratio.toFixed(1) : Math.round(ratio).toLocaleString("en")}× smaller`;
   return `Mean error after your last dot: data-only net ${fmt(errData)}, physics-informed net ${fmt(errPinn)} (${how}).`;
 }
+
+// The spring's exact motion (underdamped, x(0) = 1, x'(0) = 0), same formula as src/pinn/spring.py.
+export function exactSpring(ts, d, w0) {
+  const w = Math.sqrt(w0 * w0 - d * d);
+  return ts.map((t) => Math.exp(-d * t) * (Math.cos(w * t) + (d / w) * Math.sin(w * t)));
+}
+
+// Physics points on [0, 1] at the default density per oscillation: 30 at w0 = 20.
+export const physCount = (w0) => Math.round((30 * w0) / 20);
+
+// Error size ÷ motion size after the last dot (relative L2), the project's failure measure.
+export function relL2NoData(pred, x, pts) {
+  const last = Math.max(...pts);
+  let e = 0, n = 0;
+  for (let i = last + 1; i < x.length; i++) { e += (pred[i] - x[i]) ** 2; n += x[i] ** 2; }
+  return last + 1 < x.length ? Math.sqrt(e / n) : null;
+}
+
+export const FAIL_REL_L2 = 0.3;
+
+// Extra readout sentence when the physics-informed net fails by the project's rule.
+export function failNote(rel) {
+  return rel > FAIL_REL_L2
+    ? ` But its error is ${rel.toFixed(2)} times the size of the motion there, so it fails by this project's rule (above ${FAIL_REL_L2}).`
+    : "";
+}

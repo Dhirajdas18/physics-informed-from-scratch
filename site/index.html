@@ -17,7 +17,7 @@
     <p>The grey line is a spring bouncing and slowly settling. The black dots are measurements of
       it. Train two small neural networks on those dots, right here in your browser. The data-only
       net sees just the dots. The physics-informed net sees the same dots and is also told the
-      spring's equation, checked at 30 evenly spaced times (the ticks along the bottom). Compare
+      spring's equation, checked at evenly spaced times (the ticks along the bottom). Compare
       their guesses after your last dot, where there is no data. Click or tap the line to add a dot
       (10 at most), drag a dot to move it.</p>
     <p class="source"><a href="https://github.com/Dhirajdas18/physics-informed-from-scratch">Code and findings on GitHub</a></p>
@@ -39,6 +39,21 @@
         <kbd>←</kbd>/<kbd>→</kbd> move it (hold <kbd>Shift</kbd> for bigger steps),
         <kbd>A</kbd> adds a dot in the widest gap, <kbd>Delete</kbd> removes the picked dot.</figcaption>
     </figure>
+    <div class="choices">
+      <fieldset>
+        <legend>Spring stiffness ω0</legend>
+        <label><input type="radio" name="w0" value="20" checked> 20</label>
+        <label><input type="radio" name="w0" value="40"> 40</label>
+        <label><input type="radio" name="w0" value="60"> 60</label>
+        <label><input type="radio" name="w0" value="80"> 80</label>
+      </fieldset>
+      <fieldset>
+        <legend>Physics weight λ</legend>
+        <label><input type="radio" name="lam" value="0.00001"> 0.00001</label>
+        <label><input type="radio" name="lam" value="0.0001" checked> 0.0001</label>
+        <label><input type="radio" name="lam" value="0.001"> 0.001</label>
+      </fieldset>
+    </div>
     <div class="controls">
       <button type="button" id="train" class="act" disabled>Train both nets</button>
       <button type="button" id="reset" class="plain" disabled>Back to the 10 early dots</button>
@@ -46,7 +61,9 @@
     </div>
     <p id="result" class="readout" aria-live="polite"></p>
     <p class="note">The physics-informed net takes a few seconds longer: each step also works out
-      the net's speed and acceleration at the 30 physics points.</p>
+      the net's speed and acceleration at every physics point. A stiffer spring swings faster, so it
+      gets more physics points (30 at ω0 = 20, up to 120 at ω0 = 80) and trains up to about 4 times
+      slower (about 30 seconds on a laptop at ω0 = 80). Stiffer springs and other weights are where this simple recipe starts to fail.</p>
   </main>
   <script type="module" src="lab.js"></script>
 </body>

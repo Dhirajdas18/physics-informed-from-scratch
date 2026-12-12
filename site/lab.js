@@ -1,10 +1,8 @@
-import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS, hitPoint, DragTracker, compareText } from "./lab-core.js";
+import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS, hitPoint, DragTracker, compareText, exactSpring, physCount, relL2NoData, failNote } from "./lab-core.js";
 
 // timing spike (Node, this Mac): 20,000 steps take ~1.6 s data-only and ~7.4 s physics-informed
 const STEPS = 20000;
 const LR = 1e-3;
-const LAM = 1e-4;
-const N_PHYS = 30;
 const COLORS = { truth: "#a3a29c", net: "#eb6834", pinn: "#2a78d6", dot: "#0b0b0b", shade: "rgba(223,230,236,0.6)",
   grid: "#e6e5e1", text: "#52514e", ring: "#2a78d6" };
 
@@ -23,10 +21,15 @@ try {
   statusEl.textContent = "Could not load the spring data. Reload the page to try again.";
   throw new Error("spring.json failed to load");
 }
-const { t: grid, x: truth } = spring;
+const grid = spring.t;
+// Start from the radios as the browser shows them (reloads can restore a non-default choice).
+let w0 = Number(document.querySelector('input[name="w0"]:checked')?.value ?? spring.w0);
+let lam = Number(document.querySelector('input[name="lam"]:checked')?.value ?? 1e-4);
+let truth = exactSpring(grid, spring.d, w0);
 let pts = [...spring.default_idx];
 let picked = -1;
-const physTs = Array.from({ length: N_PHYS }, (_, k) => k / (N_PHYS - 1));
+const spaced = (n) => Array.from({ length: n }, (_, k) => k / (n - 1));
+let physTs = spaced(physCount(w0));
 let preds = {};
 let seed = 0;
 let workers = [];
@@ -133,12 +136,13 @@ function train() {
         const errData = noDataError(preds.data.pred, truth, pts);
         resultEl.textContent = errData === null
           ? `Trained (start ${runSeed}). Your last dot is at the end, so there is no stretch without data.`
-          : `Trained (start ${runSeed}). ${compareText(errData, noDataError(preds.pinn.pred, truth, pts))}`;
+          : `Trained (start ${runSeed}). ${compareText(errData, noDataError(preds.pinn.pred, truth, pts))}`
+            + failNote(relL2NoData(preds.pinn.pred, truth, pts));
       }
       draw();
     };
     w.postMessage({ runId, kind, grid, ts, xs, steps: STEPS, seed: runSeed, lr: LR,
-      phys: { ts: physTs, d: spring.d, w0: spring.w0, lam: LAM } });
+      phys: { ts: physTs, d: spring.d, w0, lam } });
     workers.push(w);
   }
 }
@@ -199,6 +203,17 @@ canvas.addEventListener("keydown", (e) => {
 });
 
 trainBtn.addEventListener("click", train);
+for (const input of document.querySelectorAll('input[name="w0"]')) {
+  input.addEventListener("change", () => {
+    w0 = Number(input.value);
+    truth = exactSpring(grid, spring.d, w0);
+    physTs = spaced(physCount(w0));
+    changed(`Stiffness ω0 = ${w0}: ${physTs.length} physics points. Your dots keep their times.`);
+  });
+}
+for (const input of document.querySelectorAll('input[name="lam"]')) {
+  input.addEventListener("change", () => { lam = Number(input.value); changed(`Physics weight λ = ${input.value}.`); });
+}
 document.getElementById("reset").addEventListener("click", () => {
   pts = [...spring.default_idx]; picked = -1; changed("Back to the 10 early dots.");
 });

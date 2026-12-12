@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS, hitPoint, DragTracker, compareText } from "../site/lab-core.js";
+import { readFileSync } from "node:fs";
+import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS, hitPoint, DragTracker, compareText, exactSpring, physCount, relL2NoData, failNote } from "../site/lab-core.js";
 
 const grid = Array.from({ length: 11 }, (_, i) => i / 10);
 
@@ -65,4 +66,26 @@ test("compare_text_small_and_zero_ratios", () => {
   assert.match(compareText(0.012, 0.010), /\(1\.2× smaller\)/);
   assert.match(compareText(0.5, 0), /\(far smaller\)/);
   assert.match(compareText(NaN, 0.1), /could not be measured/);
+});
+
+test("exact_spring_matches_python", () => {
+  const sp = JSON.parse(readFileSync(new URL("../site/data/spring.json", import.meta.url)));
+  const x = exactSpring(sp.t, sp.d, sp.w0);
+  // spring.json rounds t and x to 6 decimals; |x'| <= ~20, so up to ~1e-5 from t alone
+  x.forEach((v, i) => assert.ok(Math.abs(v - sp.x[i]) < 2e-5));
+  assert.equal(exactSpring([0], 2, 80)[0], 1);
+});
+
+test("phys_count_follows_rule", () => {
+  assert.deepEqual([20, 40, 60, 80].map(physCount), [30, 60, 90, 120]);
+});
+
+test("rel_l2_and_fail_note", () => {
+  const x = [1, 1, 3, 4], pts = [0, 1];
+  assert.equal(relL2NoData([1, 1, 0, 0], x, pts), 1);
+  assert.equal(relL2NoData([1, 1, 3, 4], x, pts), 0);
+  assert.equal(relL2NoData([0, 0], [1, 1], [1]), null); // last dot at the end: no stretch
+  assert.match(failNote(1.0), /fails/);
+  assert.match(failNote(1.0), /1\.00/);
+  assert.equal(failNote(0.05), "");
 });
