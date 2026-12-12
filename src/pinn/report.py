@@ -12,6 +12,12 @@ from pinn import models, numpy_mlp, plots, spring, train
 DATA = Path("docs/data")
 FIGS = Path("docs")
 SEEDS = range(5)
+# Topic 3 grids, fixed before any run (curves only: the defaults never change because of them).
+LAMS = (1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1)
+NPHYS = (5, 10, 15, 20, 30, 60, 120)
+W0S = (20.0, 40.0, 60.0, 80.0)
+TS = (1.0, 2.0, 4.0)
+FAIL_REL_L2 = 0.3
 
 
 def errors(pred: np.ndarray, true: np.ndarray, mask: np.ndarray) -> dict[str, float]:
@@ -124,7 +130,7 @@ def t2(**overrides) -> dict:
     x = spring.exact(t, s["d"], s["w0"])
     t_data, idx = spring.data(t)
     mask = spring.no_data_mask(t, t_data)
-    tp = np.linspace(0, 1, s["n_phys"])
+    tp = np.linspace(0, s["T"], s["n_phys"])
     FIGS.mkdir(parents=True, exist_ok=True)
 
     def score(run):
@@ -178,3 +184,58 @@ def t2(**overrides) -> dict:
                    tp, "How far each net is from obeying the equation (seed 0)",
                    FIGS / "t2_residual.png")
     return _save("t2", out)
+
+
+def n_phys_for(T: float, w0: float) -> int:
+    """Physics points at the default density per oscillation: 30 for T = 1, w0 = 20."""
+    return round(30 * T * w0 / 20)
+
+
+def pinn_case(**overrides) -> dict:
+    """5-seed scores of one physics-informed setting on its own spring and time span."""
+    s = train.settings("pinn", **overrides)
+    t = spring.grid(s["T"])
+    x = spring.exact(t, s["d"], s["w0"])
+    t_data, _ = spring.data(spring.grid())  # the same 10 early times for every T
+    mask = spring.no_data_mask(t, t_data)
+    rows, pred0 = [], None
+    for seed in SEEDS:
+        run = train.get("pinn", seed, **overrides)
+        pred = train.predict(run["net"], t)
+        r = residual_np(numpy_mlp.params_from_torch(run["net"]), t, s["d"], s["w0"])
+        _, _, data, phys = run["loss_curve"][-1]
+        rows.append({"seed": seed, **errors(pred, x, mask),
+                     "amplitude_ratio": float(np.linalg.norm(pred[mask])
+                                              / np.linalg.norm(x[mask])),
+                     "residual_rel": _rms(r) / s["w0"] ** 2,
+                     "data_term": data, "physics_term": phys, "seconds": run["seconds"]})
+        if pred0 is None:
+            pred0 = pred
+    keys = ("mean_abs", "rel_l2", "amplitude_ratio", "residual_rel", "data_term",
+            "physics_term", "seconds")
+    return {"settings": s, "last_data_t": float(t_data.max()), "seeds": rows,
+            "summary": summary(rows, keys), "_plot": (t, x, t_data, pred0)}
+
+
+def t3(**overrides) -> dict:
+    """Where the plain physics-informed net breaks: lam and point-count curves, w0 and T cases."""
+    FIGS.mkdir(parents=True, exist_ok=True)
+    sweeps = {"lam": [], "n_phys": []}
+    for name, values in (("lam", LAMS), ("n_phys", NPHYS)):
+        for v in values:
+            c = pinn_case(**overrides, **{name: v})
+            sweeps[name].append({"value": v, "summary": c["summary"]})
+    cases, plots_in = [], []
+    for w0, T in [(w, 1.0) for w in W0S] + [(20.0, T) for T in TS if T != 1.0]:
+        n = n_phys_for(T, w0)
+        c = pinn_case(**overrides, w0=w0, T=T, n_phys=n)
+        fails = c["summary"]["rel_l2"]["mean"] > FAIL_REL_L2
+        cases.append({"w0": w0, "T": T, "n_phys": n, "last_data_t": c["last_data_t"],
+                      "fails": fails, "summary": c["summary"], "seeds": c["seeds"]})
+        plots_in.append((f"ω0 = {w0:g}, T = {T:g}", fails, *c["_plot"]))
+    out = {"settings": train.settings("pinn", **overrides), "failure_rule":
+           f"relative L2 on the no-data stretch > {FAIL_REL_L2}, mean of {len(SEEDS)} seeds",
+           "sweeps": sweeps, "cases": cases}
+    plots.sweeps(sweeps, FAIL_REL_L2, FIGS / "t3_sweeps.png")
+    plots.cases(plots_in, FIGS / "t3_cases.png")
+    return _save("t3", out)

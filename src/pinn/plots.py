@@ -131,3 +131,47 @@ def residual(t, abs_r: dict[str, np.ndarray], t_phys, title: str, path: Path) ->
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
+
+
+def sweeps(sw: dict, fail: float, path: Path) -> None:
+    """Relative L2 on the no-data stretch vs lam and vs physics-point count (mean, seed range)."""
+    style()
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True)
+    for ax, (name, label) in zip(axes, (("lam", "λ (weight of the physics term)"),
+                                        ("n_phys", "physics points on [0, 1]")), strict=True):
+        v = [r["value"] for r in sw[name]]
+        s = [r["summary"]["rel_l2"] for r in sw[name]]
+        ax.fill_between(v, [x["min"] for x in s], [x["max"] for x in s], color=PINN, alpha=0.18,
+                        lw=0)
+        ax.plot(v, [x["mean"] for x in s], color=PINN, marker="o", ms=5)
+        ax.axhline(fail, color=TEXT_2, ls=":", lw=1.2)
+        ax.set(xscale="log", yscale="log", xlabel=label)
+        ax.set_xticks(v, [f"{x:g}" for x in v])
+        ax.minorticks_off()
+    axes[0].set_ylabel("relative L2 after the last dot")
+    axes[0].text(0.02, fail * 1.15, "fails above this line", color=TEXT_2, fontsize=9,
+                 transform=axes[0].get_yaxis_transform())
+    axes[0].set_title("Changing one setting at a time (5 seeds: line = mean, band = range)")
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def cases(panels: list, path: Path) -> None:
+    """Seed-0 guess vs the true motion for each (w0, T) case, failing cases marked in the title."""
+    style()
+    n = len(panels)
+    fig, axes = plt.subplots((n + 1) // 2, 2, figsize=(10, 2.3 * ((n + 1) // 2)), squeeze=False)
+    for ax, (title, fails, t, x, t_data, pred) in zip(axes.flat, panels, strict=False):
+        _shade_no_data(ax, float(t_data.max()), float(t.max()))
+        ax.plot(t, x, color=TRUE, lw=4, solid_capstyle="round")
+        ax.plot(t, np.clip(pred, -2, 2), color=PINN, lw=1.4)
+        ax.set(xlim=(0, float(t.max())), ylim=(-1.15, 1.15))
+        ax.set_title(f"{title}: {'fails' if fails else 'passes'}", fontsize=11)
+    for ax in list(axes.flat)[n:]:
+        ax.set_visible(False)
+    fig.suptitle("Physics-informed net (blue) vs true motion (grey), seed 0", x=0.01, ha="left",
+                 fontweight="semibold", color=TEXT)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)

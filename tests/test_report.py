@@ -74,3 +74,54 @@ def test_residual_matches_hand_derivatives():
     x2 = 1.5 * (-2 * a * (1 - a**2)) * 0.49
     r = report.residual_np([(W1, b1), (W2, b2)], t, spring.D, spring.W0)
     assert np.allclose(r, x2 + 2 * spring.D * x1 + spring.W0**2 * x, rtol=0, atol=1e-12)
+
+
+def _small_t3(monkeypatch, tmp_path):
+    monkeypatch.setattr(report, "DATA", tmp_path / "data")
+    monkeypatch.setattr(report, "FIGS", tmp_path / "figs")
+    monkeypatch.setattr(report, "LAMS", (1e-4, 1e-2))
+    monkeypatch.setattr(report, "NPHYS", (10, 30))
+    monkeypatch.setattr(report, "W0S", (20.0, 40.0))
+    monkeypatch.setattr(report, "TS", (1.0, 2.0))
+    monkeypatch.setattr(report, "SEEDS", range(2))
+
+
+def test_t3_shape(tmp_path, monkeypatch):
+    _small_t3(monkeypatch, tmp_path)
+    monkeypatch.setattr(train, "RUNS", tmp_path / "runs")
+    out = report.t3(steps=50)
+    assert [r["value"] for r in out["sweeps"]["lam"]] == [1e-4, 1e-2]
+    assert [r["value"] for r in out["sweeps"]["n_phys"]] == [10, 30]
+    assert [(c["w0"], c["T"], c["n_phys"]) for c in out["cases"]] == [
+        (20.0, 1.0, 30), (40.0, 1.0, 60), (20.0, 2.0, 60)]
+    for c in out["cases"]:
+        assert c["fails"] == (c["summary"]["rel_l2"]["mean"] > 0.3)
+        assert set(c["summary"]) >= {"rel_l2", "amplitude_ratio", "residual_rel", "data_term",
+                                     "physics_term"}
+    for name in ("t3_sweeps.png", "t3_cases.png"):
+        assert (tmp_path / "figs" / name).exists()
+
+
+def test_t3_scores_each_case_against_its_own_spring(tmp_path, monkeypatch):
+    import numpy as np
+
+    from pinn import numpy_mlp, spring
+
+    _small_t3(monkeypatch, tmp_path)
+    seen = []
+
+    def fake_get(kind, seed, **o):
+        s = train.settings(kind, **o)
+        seen.append(s)
+        return {"net": s, "loss_curve": [(0, 1.0, 0.5, 0.5)], "seconds": 0.0}
+
+    monkeypatch.setattr(train, "get", fake_get)
+    monkeypatch.setattr(train, "predict", lambda s, t: spring.exact(t, s["d"], s["w0"]))
+    monkeypatch.setattr(numpy_mlp, "params_from_torch", lambda s: s)
+    monkeypatch.setattr(report, "residual_np", lambda s, t, d, w0: np.zeros_like(t))
+    out = report.t3()
+    for c in out["cases"]:
+        assert c["summary"]["rel_l2"]["max"] < 1e-12
+        assert abs(c["summary"]["amplitude_ratio"]["mean"] - 1) < 1e-12
+        assert c["last_data_t"] < 0.361  # same 10 early times for every T
+    assert {(s["w0"], s["T"], s["n_phys"]) for s in seen} >= {(40.0, 1.0, 60), (20.0, 2.0, 60)}

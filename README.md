@@ -12,13 +12,14 @@ sees only your dots and one that is also told the spring's equation, and compare
 where there is no data.
 
 **Result so far:** after the last measurement, the data-only network is off by 0.540 on average;
-the physics-informed one by 0.0070, 78 times less, on all 5 seeds.
+the physics-informed one by 0.0070, 78 times less, on all 5 seeds. Make the spring twice as stiff
+and the physics-informed network gives up: it outputs a flat line, on every seed.
 
 ## Features
 
 - [x] The spring and a data-only network: exact solution checked against SciPy's ODE solver; a tanh network with backpropagation and Adam by hand, same as PyTorch to 1e-10
 - [x] Physics in the loss: the network's first and second derivatives with respect to time, worked out by hand through every tanh layer, and the gradient of the equation's error; same as PyTorch autograd to 1e-15
-- [ ] Where it breaks: a stiffer spring, a longer time span, the weight of the physics term and the number of points where it is checked
+- [x] Where it breaks: a stiffer spring, a longer time span, the weight of the physics term and the number of points where it is checked, against a failure rule fixed in advance
 - [ ] Published fixes: Fourier features, loss balancing by learning-rate annealing, causal training
 - [ ] Learning unknown constants from noisy measurements, against an ordinary curve fit
 - [ ] A PDE, Burgers' equation, against a finite-difference solver
@@ -119,6 +120,56 @@ at step 20,000 the weighted physics term is the larger of the two on every seed.
 
 ![How far each network is from obeying the equation, along t](docs/t2_residual.png)
 
+### Where it breaks: a stiffer spring makes it give up
+
+The rule, fixed before any of these runs: a setting **fails** if the error after the last
+measurement is more than 0.3 times the size of the motion there (relative L2), averaged over 5
+seeds. The 10 measurements stay the same early times (up to t = 0.361) in every case, and λ stays
+10⁻⁴. The physics points keep the same density per swing: 30 · T · ω0 / 20 of them, evenly spaced
+on [0, T].
+
+![Each case's seed-0 guess against the true motion](docs/t3_cases.png)
+
+| Case (5 seeds: mean, min to max) | physics points | relative L2 | size of its guess ÷ true size | verdict |
+|---|---|---|---|---|
+| ω0 = 20, T = 1 (the post's) | 30 | 0.040 (0.023 to 0.064) | 0.99 | passes |
+| ω0 = 40, T = 1 | 60 | 1.00 (1.00 to 1.00) | 0.00 | **fails** |
+| ω0 = 60, T = 1 | 90 | 1.00 (1.00 to 1.00) | 0.00 | **fails** |
+| ω0 = 80, T = 1 | 120 | 1.00 (1.00 to 1.00) | 0.00 | **fails** |
+| ω0 = 20, T = 2 | 60 | 0.276 (0.267 to 0.288) | 0.88 | passes, just |
+| ω0 = 20, T = 4 | 120 | 0.315 (0.265 to 0.374) | 0.85 | **fails** |
+
+- **A stiffer spring makes it collapse to a flat line, on every seed.** From ω0 = 40 the network
+  outputs about 0 everywhere, even at its 10 measurements: its data term at the end equals the
+  mean square of the 10 measured positions (0.305 against 0.305 at ω0 = 60, 0.508 against 0.508 at
+  ω0 = 80). A flat line x = 0 obeys the spring's equation exactly, so it costs nothing in the
+  physics term. Any curve that tries to swing through the dots but is slightly off pays
+  λ · (error × ω0²)², and ω0² is 4 times larger at ω0 = 40 than at 20, 16 times at 80. The
+  equation's own trivial answer wins.
+- **A longer time span lets it drift.** With T = 2 and 4 it follows the swings at first, then lets
+  them die out too early (its guess is 0.88 and 0.85 of the true size). T = 4 fails on 3 of 5
+  seeds; T = 2 stays just under the line on all 5.
+
+![Changing the weight of the physics term and the number of points](docs/t3_sweeps.png)
+
+These two curves change one setting at a time on the post's case. They are only reported, and the
+default settings stay as they were:
+
+- **Too much physics weight gives the same flat line.** From λ = 0.01 the error is 1.00 on every
+  seed. At λ = 10⁻⁶ the physics barely counts and the error rises to 0.175. λ = 10⁻⁵ gives the
+  lowest error here, 0.010 (0.002 to 0.029), four times below the default's 0.040. Choosing it
+  from this chart would mean tuning on the stretch the network is scored on, so the default stays
+  10⁻⁴.
+- **Too few physics points and it fails.** With 15 or fewer on [0, 1] (under 5 per swing;
+  one swing lasts 0.32) the error is about 1 on every seed. 20 points is a coin toss (0.02 to 0.96 by seed).
+  From 30 on it passes, and more points mostly help the best seeds (60 points: 0.002 to 0.25).
+
+So the post's case sits in a narrow window: λ near 10⁻⁴, enough points per swing, a soft spring and
+a short span. The next topic tries the published fixes on the failing cases.
+
+**In the lab** you can pick ω0 (20, 40, 60, 80) and λ (10⁻⁵, 10⁻⁴, 10⁻³) and see the same
+collapse in your browser; the readout says when the physics-informed network fails by this rule.
+
 ### The NumPy network and PyTorch agree
 
 - **Data loss:** the forward pass, backpropagation and Adam by hand (`pinn/numpy_mlp.py`) match
@@ -140,6 +191,7 @@ uv sync
 uv run pytest -q          # includes the JavaScript tests when Node is installed
 uv run pinn report 1      # 5 data-only networks if not cached (about 2 s each), rebuilds docs/
 uv run pinn report 2      # 5 physics-informed networks if not cached (about 6 s each)
+uv run pinn report 3      # 85 more networks (17 settings × 5 seeds) if not cached, about 10 minutes
 ```
 
 ```python
