@@ -15,7 +15,7 @@ DEFAULTS = {"width": 32, "depth": 3, "lr": 1e-3, "steps": 20_000, "d": spring.D,
             "loss": "data mse"}
 RUNS = Path(os.environ.get("PINN_RUNS", "runs"))
 # Only the physics-informed net has these, so the data-only cache key stays as it was.
-PINN_EXTRA = {"lam": 1e-4, "n_phys": 30, "loss": "data mse + lam * mean residual^2"}
+PINN_EXTRA = {"lam": 1e-4, "n_phys": 30, "T": 1.0, "loss": "data mse + lam * mean residual^2"}
 KINDS = ("data", "pinn")
 LOG_EVERY = 100
 
@@ -41,6 +41,11 @@ def _data(s: dict) -> tuple[torch.Tensor, torch.Tensor]:
             torch.tensor(x[:, None], dtype=torch.float32))
 
 
+def physics_points(s: dict) -> torch.Tensor:
+    """n_phys evenly spaced times on [0, T], shape (n, 1)."""
+    return torch.linspace(0, s["T"], s["n_phys"], dtype=torch.float32)[:, None]
+
+
 def pinn_loss(net, t, x, t_phys, d: float, w0: float, lam: float):
     """(data MSE + lam * mean residual^2, data MSE, mean residual^2); t_phys gets requires_grad."""
     data = ((net(t) - x) ** 2).mean()
@@ -58,7 +63,7 @@ def train(s: dict, seed: int) -> dict:
     net = models.mlp(s["width"], s["depth"])
     t, x = _data(s)
     if s["kind"] == "pinn":
-        tp = torch.linspace(0, 1, s["n_phys"], dtype=torch.float32)[:, None]
+        tp = physics_points(s)
     opt = torch.optim.Adam(net.parameters(), lr=s["lr"])
     curve = []
     start = time.perf_counter()

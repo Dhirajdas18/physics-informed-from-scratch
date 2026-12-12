@@ -82,3 +82,11 @@ def test_pinn_get_caches():
     step, total, data, phys = a["loss_curve"][-1]
     assert step == 200 and total == pytest.approx(data + phys, rel=1e-5)
     assert total < a["loss_curve"][0][1]
+
+
+def test_physics_points_span_T():
+    tp = train.physics_points(train.settings("pinn", T=4.0, n_phys=120))
+    assert tp.shape == (120, 1) and tp[0, 0] == 0 and tp[-1, 0] == pytest.approx(4.0)
+    assert train.settings("pinn")["T"] == 1.0
+    with pytest.raises(ValueError):
+        train.settings("data", T=2.0)
