@@ -54,6 +54,25 @@ def pinn_fixture(steps: int = 50, lam: float = 1e-4) -> dict:
             "physics0": parts0["physics"]}
 
 
+def fix_fixture(steps: int = 50) -> dict:
+    """Seed-0 init, then `steps` NumPy steps with each JS-ported fix (annealing, causal)."""
+    from pinn import train
+
+    torch.manual_seed(0)
+    init = numpy_mlp.params_from_torch(models.mlp().double())
+    t_data, _ = spring.data(spring.grid())
+    t, x = t_data[:, None], spring.exact(t_data)[:, None]
+    tp = np.linspace(0, 1, 30)[:, None]
+    out = {"t": t[:, 0].tolist(), "x": x[:, 0].tolist(), "t_phys": tp[:, 0].tolist(),
+           "steps": steps, "init": _as_list(init)}
+    for fix in ("anneal", "causal"):
+        s = {**train.settings("pinn", fix=fix), "steps": steps}  # causal: steps/5 per epsilon
+        params, info = numpy_mlp.fit(init, t, x, tp, s, steps)
+        out[fix] = {"settings": {k: s[k] for k in ("d", "w0", "lam", "lr", *train.FIXES[fix])},
+                    "budget": steps, "final": _as_list(params), "info": info}
+    return out
+
+
 def _as_list(ps):
     return [{"W": W.tolist(), "b": b.tolist()} for W, b in ps]
 
@@ -62,4 +81,5 @@ if __name__ == "__main__":
     (root / "site/data/spring.json").write_text(json.dumps(spring_json()) + "\n")
     (root / "tests/fixtures/mlp_adam50.json").write_text(json.dumps(fixture()) + "\n")
     (root / "tests/fixtures/pinn_adam50.json").write_text(json.dumps(pinn_fixture()) + "\n")
+    (root / "tests/fixtures/fix_adam50.json").write_text(json.dumps(fix_fixture()) + "\n")
     print("wrote site/data/spring.json and tests/fixtures/{mlp,pinn}_adam50.json")

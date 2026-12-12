@@ -13,14 +13,16 @@ where there is no data.
 
 **Result so far:** after the last measurement, the data-only network is off by 0.540 on average;
 the physics-informed one by 0.0070, 78 times less, on all 5 seeds. Make the spring twice as stiff
-and the physics-informed network gives up: it outputs a flat line, on every seed.
+and the physics-informed network gives up: it outputs a flat line, on every seed. Three published
+fixes, each with its paper's settings, rescue none of the failing cases and break the case that
+worked.
 
 ## Features
 
 - [x] The spring and a data-only network: exact solution checked against SciPy's ODE solver; a tanh network with backpropagation and Adam by hand, same as PyTorch to 1e-10
 - [x] Physics in the loss: the network's first and second derivatives with respect to time, worked out by hand through every tanh layer, and the gradient of the equation's error; same as PyTorch autograd to 1e-15
 - [x] Where it breaks: a stiffer spring, a longer time span, the weight of the physics term and the number of points where it is checked, against a failure rule fixed in advance
-- [ ] Published fixes: Fourier features, loss balancing by learning-rate annealing, causal training
+- [x] Published fixes: Fourier features, loss balancing by learning-rate annealing, causal training, each with its paper's settings, on the failing cases
 - [ ] Learning unknown constants from noisy measurements, against an ordinary curve fit
 - [ ] A PDE, Burgers' equation, against a finite-difference solver
 - [ ] When it is worth it: every method side by side, with accuracy and time
@@ -170,6 +172,73 @@ a short span. The next topic tries the published fixes on the failing cases.
 **In the lab** you can pick ω0 (20, 40, 60, 80) and λ (10⁻⁵, 10⁻⁴, 10⁻³) and see the same
 collapse in your browser; the readout says when the physics-informed network fails by this rule.
 
+### Published fixes, with their papers' settings: none rescues a failing case
+
+Three fixes from the literature, each tried alone on the four failing cases from above and on the
+post's case, which must not get worse. Same network, same 20,000 Adam steps, same 5 seeds, same
+failure rule. Every setting was taken from the paper's own text and written down before the first
+run:
+
+- **Fourier features** (Tancik et al. 2020, Eq. 5): the network sees
+  $\gamma(t) = [\cos 2\pi B t,\ \sin 2\pi B t]$ instead of $t$, with 256 fixed frequencies
+  $B \sim \mathcal{N}(0, \sigma^2)$. The paper gives no σ for a 1-D input and treats it as a
+  setting to tune, so σ = 10 (its image value) was declared for every case.
+- **Loss balancing by learning-rate annealing** (Wang, Teng, Perdikaris 2021, Algorithm 1): the
+  loss becomes $L_r + \lambda_d L_d$, and every 10 steps the data weight moves 90% of the way to
+  $\hat\lambda = \max|\nabla_\theta L_r| \,/\, \overline{|\nabla_\theta L_d|}$. It replaces λ.
+- **Causal training** (Wang, Sankaran, Perdikaris 2022, Algorithm 1): the residual at the i-th
+  physics point counts with weight $w_i = \exp(-\varepsilon \sum_{k<i} r_k^2)$, so later times
+  only count once earlier ones obey the equation. ε steps through 10⁻², 10⁻¹, 1, 10, 100, moving
+  on when every weight passes 0.99 or after 4,000 steps. The paper also weights the starting
+  condition by 10³; that is not copied here, so only the weighting changes and the data term and
+  λ stay as the post's.
+
+![Relative L2 after the last measurement, each fix on each case](docs/t4_results.png)
+
+| Case (5 seeds: mean, min to max) | plain | Fourier features | loss balancing | causal |
+|---|---|---|---|---|
+| ω0 = 20, T = 1 (the post's) | 0.040 (0.023 to 0.064) | 1.43 (1.02 to 1.74) | 3.27 (2.30 to 3.86) | 1.71 (1.04 to 2.12) |
+| ω0 = 40, T = 1 | 1.00 (1.00 to 1.00) | 0.74 (0.51 to 0.88) | 4.42 (1.89 to 7.01) | 5.44 (4.01 to 7.74) |
+| ω0 = 60, T = 1 | 1.00 (1.00 to 1.00) | 0.44 (0.18 to 0.66) | 7.42 (3.04 to 9.50) | 3.12 (1.51 to 4.98) |
+| ω0 = 80, T = 1 | 1.00 (1.00 to 1.00) | 0.49 (0.37 to 0.63) | 5.04 (2.68 to 8.30) | 3.83 (2.30 to 6.64) |
+| ω0 = 20, T = 4 | 0.315 (0.265 to 0.374) | 2.20 (1.32 to 3.01) | 6.95 (5.17 to 9.42) | 5.96 (2.48 to 12.1) |
+
+Every fix fails every case, and all three make the post's case fail, which passed without them.
+
+![Each method's seed-0 guess at ω0 = 80](docs/t4_fits.png)
+
+- **Fourier features stop the flat line but do not pass.** At ω0 = 40 to 80 the guess swings
+  again, at 0.52 to 0.77 of the true size where plain gave 0.00, and the error drops from 1.00 to
+  0.44 to 0.74. On the post's case it fits the 10 dots about 40 times more closely than plain (data term
+  1.4·10⁻⁶ against 5.2·10⁻⁵) while breaking the equation between the physics points: the residual's
+  RMS on the 500-point grid is 5.2·ω0², against 0.024·ω0² for plain.
+- **Loss balancing turns the physics off.** The rule sets the *mean* data gradient equal to the
+  *largest* physics gradient, so the data weight λ_d ends between 1.5·10⁷ and 2.9·10¹¹. Against
+  the dots the equation then weighs at most 7·10⁻⁸, where the post uses 10⁻⁴ (and topic 3 already
+  failed at 10⁻⁶). After the last dot the guess swings 3 to 7 times too wide.
+- **Causal weights never open.** In every run the smallest weight ends at 0.0, so no stage ever
+  reached 0.99 and each ε got its full 4,000 steps. The equation never counts at the late physics
+  points, and the guess there swings 1.7 to 6 times too wide.
+
+![Fourier features: error against the scale σ](docs/t4_sigma.png)
+
+These two checks are only reported; the scored results above stay as declared:
+
+- **σ decides whether Fourier features help.** With σ = 1, four of the five cases pass (0.053 at
+  ω0 = 40, 0.18 at 60, 0.167 at T = 4, 0.242 on the post's case); ω0 = 80 misses at 0.319. Picking
+  σ from this chart would mean tuning on the stretch the network is scored on, which the Fourier
+  paper avoids by tuning on held-out data that this setup does not have.
+- **Dividing the residual by ω0² does not rescue the other two.** Raw residuals here are of size
+  ω0²·x, hundreds to thousands, so this run fed $r/\omega_0^2$ to the annealing rule and to the
+  causal weights. Loss balancing does not change (3.14 against 3.27 on the post's case): rescaling
+  the equation rescales λ_d by the same factor, so the loss only changes by a constant, which Adam
+  ignores. Causal training improves on the post's case (0.66) and at T = 4 (0.39), still fails
+  both, and at ω0 = 40 to 80 falls back to the flat line (1.00).
+
+**In the lab** you can switch on loss balancing or causal training, both ported to JavaScript and
+checked against NumPy, and watch them fail on the post's spring too. Fourier features are left
+out: each training step took 3 times as long in the Python version.
+
 ### The NumPy network and PyTorch agree
 
 - **Data loss:** the forward pass, backpropagation and Adam by hand (`pinn/numpy_mlp.py`) match
@@ -181,6 +250,8 @@ collapse in your browser; the readout says when the physics-informed network fai
 - **Browser:** `site/mlp.js` is tested against NumPy through Node, data-only and physics-informed,
   over 50 Adam steps to 1e-12. 20,000 physics-informed steps take about 7.4 s in Node on an
   M-series Mac.
+- **Fixes:** the annealing weight and the causally weighted physics gradients by hand match
+  PyTorch; `site/mlp.js` runs both fixes for 50 Adam steps within 1e-10 of NumPy.
 - **Reproducible:** retraining the 5 physics-informed networks from scratch gives the same numbers
   to the last digit.
 
@@ -192,6 +263,7 @@ uv run pytest -q          # includes the JavaScript tests when Node is installed
 uv run pinn report 1      # 5 data-only networks if not cached (about 2 s each), rebuilds docs/
 uv run pinn report 2      # 5 physics-informed networks if not cached (about 6 s each)
 uv run pinn report 3      # 85 more networks (17 settings × 5 seeds) if not cached, about 10 minutes
+uv run pinn report 4      # 200 more networks if not cached, about 1.5 hours
 ```
 
 ```python
@@ -209,7 +281,7 @@ report.errors(x_hat, spring.exact(t), mask)         # mean |error|, max |error|,
 | Module | What it does |
 |---|---|
 | `pinn/spring.py` | The spring: exact solution, evaluation grid, the 10 measurement times |
-| `pinn/models.py` | The network in PyTorch (1 → 32 → 32 → 32 → 1, tanh) |
+| `pinn/models.py` | The network in PyTorch (1 → 32 → 32 → 32 → 1, tanh), and the same behind 256 Fourier features |
 | `pinn/numpy_mlp.py` | The same network by hand in NumPy: forward pass, x′ and x″ with respect to t, backpropagation of the data and physics losses, PyTorch's Adam step |
 | `pinn/train.py` | Full-batch Adam on CPU, data-only or physics-informed; weights cached per settings and seed in `runs/` |
 | `pinn/report.py`, `pinn/cli.py` | `pinn report <topic>`: charts and the numbers behind them in `docs/` |

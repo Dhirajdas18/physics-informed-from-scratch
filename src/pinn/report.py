@@ -1,6 +1,7 @@
 """Report code: every number the README and notes quote is printed here and saved as JSON."""
 
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +19,10 @@ NPHYS = (5, 10, 15, 20, 30, 60, 120)
 W0S = (20.0, 40.0, 60.0, 80.0)
 TS = (1.0, 2.0, 4.0)
 FAIL_REL_L2 = 0.3
+# Topic 4: the topic-3 failures plus the post's case; Fourier scale sweep (curve only).
+CASES4 = ((20.0, 1.0), (40.0, 1.0), (60.0, 1.0), (80.0, 1.0), (20.0, 4.0))
+SIGMAS = (1.0, 3.0, 10.0, 30.0)
+METHODS = ("none", "fourier", "anneal", "causal")
 
 
 def errors(pred: np.ndarray, true: np.ndarray, mask: np.ndarray) -> dict[str, float]:
@@ -43,10 +48,31 @@ def loss_stats(curve, below: float = 1e-6, late_from: int = 5000) -> dict:
             "late_loss_min": float(late.min()), "late_loss_max": float(late.max())}
 
 
+def _strict(v):
+    """NaN to null, so the files stay valid JSON for the site and strict parsers."""
+    if isinstance(v, dict):
+        return {k: _strict(x) for k, x in v.items()}
+    if isinstance(v, list | tuple):
+        return [_strict(x) for x in v]
+    return None if isinstance(v, float) and math.isnan(v) else v
+
+
 def _save(name: str, out: dict) -> dict:
     DATA.mkdir(parents=True, exist_ok=True)
-    (DATA / f"{name}.json").write_text(json.dumps(out, indent=2) + "\n")
+    text = json.dumps(_strict(out), indent=2, allow_nan=False)
+    (DATA / f"{name}.json").write_text(text + "\n")
     return out
+
+
+def loss_terms(last: tuple, fix: str | None) -> tuple[float, float]:
+    """(data, weighted physics) at the last log, with the data weight 1 for every method.
+
+    Annealing logs (data, mean r^2, lam_d) for the loss mean r^2 + lam_d * data; divided by lam_d
+    that is data + mean r^2 / lam_d. The others log (data, lam * physics).
+    """
+    if fix == "anneal":
+        return last[2], last[3] / last[4]
+    return last[2], last[3]
 
 
 def exact_vs_ode(d: float = spring.D, w0: float = spring.W0) -> float:
@@ -68,7 +94,10 @@ def t1(**overrides) -> dict:
     for seed in SEEDS:
         run = train.get("data", seed, **overrides)
         pred = train.predict(run["net"], t)
+        last = run["loss_curve"][-1]
         rows.append({"seed": seed, **errors(pred, x, mask),
+                     "steps_done": run.get("steps_done", s["steps"]),
+                     "last_logged_extra": last[4] if len(last) > 4 else float("nan"),
                      "data_mse": float(np.mean((pred[idx] - x[idx]) ** 2)),
                      "seconds": run["seconds"], **loss_stats(run["loss_curve"])})
         preds.append(pred)
@@ -85,6 +114,15 @@ def t1(**overrides) -> dict:
     plots.loss_curves(curves, plots.DATA_ONLY, "Data-only net: the loss on its 10 points",
                       FIGS / "t1_loss.png")
     return _save("t1", out)
+
+
+def residual(net, t: np.ndarray, d: float, w0: float) -> np.ndarray:
+    """Spring residual of any trained net at times t, by autograd on a float64 copy."""
+    import copy
+
+    n = copy.deepcopy(net).double()
+    tt = torch.tensor(t[:, None], dtype=torch.float64, requires_grad=True)
+    return train.residual(n, tt, d, w0).detach().numpy()[:, 0]
 
 
 def residual_np(params, t: np.ndarray, d: float, w0: float) -> np.ndarray:
@@ -202,9 +240,12 @@ def pinn_case(**overrides) -> dict:
     for seed in SEEDS:
         run = train.get("pinn", seed, **overrides)
         pred = train.predict(run["net"], t)
-        r = residual_np(numpy_mlp.params_from_torch(run["net"]), t, s["d"], s["w0"])
-        _, _, data, phys = run["loss_curve"][-1]
+        r = residual(run["net"], t, s["d"], s["w0"])
+        data, phys = loss_terms(run["loss_curve"][-1], s.get("fix"))
+        last = run["loss_curve"][-1]
         rows.append({"seed": seed, **errors(pred, x, mask),
+                     "steps_done": run.get("steps_done", s["steps"]),
+                     "last_logged_extra": last[4] if len(last) > 4 else float("nan"),
                      "amplitude_ratio": float(np.linalg.norm(pred[mask])
                                               / np.linalg.norm(x[mask])),
                      "residual_rel": _rms(r) / s["w0"] ** 2,
@@ -239,3 +280,38 @@ def t3(**overrides) -> dict:
     plots.sweeps(sweeps, FAIL_REL_L2, FIGS / "t3_sweeps.png")
     plots.cases(plots_in, FIGS / "t3_cases.png")
     return _save("t3", out)
+
+
+def t4(**overrides) -> dict:
+    """Each published fix alone, same budget, on the topic-3 failures and the post's case."""
+    FIGS.mkdir(parents=True, exist_ok=True)
+    cases, fits = [], []
+    for w0, T in CASES4:
+        base = {**overrides, "w0": w0, "T": T, "n_phys": n_phys_for(T, w0)}
+        methods = {}
+        for m in METHODS:
+            c = pinn_case(**base, **({} if m == "none" else {"fix": m}))
+            methods[m] = {"fails": c["summary"]["rel_l2"]["mean"] > FAIL_REL_L2,
+                          "summary": c["summary"], "seeds": c["seeds"]}
+            if (w0, T) == CASES4[-2]:
+                fits.append((plots.METHOD_STYLE[m][0], methods[m]["fails"], *c["_plot"]))
+        sweep = [{"sigma": sg, "summary": pinn_case(**base, fix="fourier", sigma=sg)["summary"]}
+                 for sg in SIGMAS]
+        # Post-hoc check of the cause (training-side signals: lam_d ~1e8, min weight 0), not scored.
+        scaled = {}
+        for m in ("anneal", "causal"):
+            c = pinn_case(**base, fix=m, scaled=True)
+            scaled[m] = {"fails": c["summary"]["rel_l2"]["mean"] > FAIL_REL_L2,
+                         "summary": c["summary"]}
+        cases.append({"w0": w0, "T": T, "n_phys": base["n_phys"], "methods": methods,
+                      "sigma_sweep": sweep, "post_hoc_scaled": scaled})
+    out = {"settings": train.settings("pinn", **overrides), "declared": train.FIXES,
+           "failure_rule": f"relative L2 on the no-data stretch > {FAIL_REL_L2}, "
+                           f"mean of {len(SEEDS)} seeds",
+           "cases": cases}
+    plots.fixes(cases, METHODS, FAIL_REL_L2, FIGS / "t4_results.png")
+    plots.sigma_sweep(cases, train.FIXES["fourier"]["sigma"], FAIL_REL_L2, FIGS / "t4_sigma.png")
+    w0, T = CASES4[-2]
+    plots.cases(fits, FIGS / "t4_fits.png",
+                f"Each method on ω0 = {w0:g}, T = {T:g}: guess (blue) vs truth (grey), seed 0")
+    return _save("t4", out)

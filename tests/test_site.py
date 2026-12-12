@@ -57,3 +57,20 @@ def test_js_pinn_fixture_is_current():
             for part in ("W", "b"):
                 assert np.allclose(a[part], np.asarray(b[part]), rtol=0, atol=1e-12)
     assert saved["t_phys"] == fresh["t_phys"] and saved["lam"] == fresh["lam"]
+
+
+def test_js_fix_fixture_is_current():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("site_data", ROOT / "scripts/site_data.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    saved = json.loads((ROOT / "tests/fixtures/fix_adam50.json").read_text())
+    fresh = mod.fix_fixture()
+    assert saved["t_phys"] == fresh["t_phys"] and saved["steps"] == fresh["steps"]
+    for fix in ("anneal", "causal"):
+        assert saved[fix]["settings"] == fresh[fix]["settings"]
+        assert saved[fix]["info"] == pytest.approx(fresh[fix]["info"], rel=1e-9)
+        for a, b in zip(saved[fix]["final"], fresh[fix]["final"], strict=True):
+            for part in ("W", "b"):
+                assert np.allclose(a[part], np.asarray(b[part]), rtol=1e-9, atol=1e-12)

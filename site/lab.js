@@ -25,6 +25,10 @@ const grid = spring.t;
 // Start from the radios as the browser shows them (reloads can restore a non-default choice).
 let w0 = Number(document.querySelector('input[name="w0"]:checked')?.value ?? spring.w0);
 let lam = Number(document.querySelector('input[name="lam"]:checked')?.value ?? 1e-4);
+let fix = document.querySelector('input[name="fix"]:checked')?.value ?? "none";
+// Settings from the papers (README, topic 4): annealing alpha 0.9 every 10 steps; causal epsilon
+// schedule 1e-2 to 1e2, next one when the smallest weight passes 0.99.
+const FIX_SETTINGS = { anneal: { alpha: 0.9, every: 10 }, causal: { eps: [1e-2, 1e-1, 1, 10, 100], delta: 0.99 } };
 let truth = exactSpring(grid, spring.d, w0);
 let pts = [...spring.default_idx];
 let picked = -1;
@@ -109,7 +113,7 @@ function stopWorkers() {
 const progressText = () => ["data", "pinn"].map((k) => {
   const name = k === "data" ? "data-only" : "physics-informed";
   const p = preds[k];
-  return p?.done ? `${name} done` : `${name} step ${(p?.step ?? 0).toLocaleString("en")} of ${STEPS.toLocaleString("en")}`;
+  return p?.done ? `${name} done` : `${name} step ${(p?.step ?? 0).toLocaleString("en")} of up to ${STEPS.toLocaleString("en")}`;
 }).join(", ");
 
 // Both nets start from the same random weights (same seed); only the loss differs.
@@ -142,7 +146,7 @@ function train() {
       draw();
     };
     w.postMessage({ runId, kind, grid, ts, xs, steps: STEPS, seed: runSeed, lr: LR,
-      phys: { ts: physTs, d: spring.d, w0, lam } });
+      phys: { ts: physTs, d: spring.d, w0, lam, fix: fix === "none" ? null : fix, ...(FIX_SETTINGS[fix] ?? {}) } });
     workers.push(w);
   }
 }
@@ -210,6 +214,9 @@ for (const input of document.querySelectorAll('input[name="w0"]')) {
     physTs = spaced(physCount(w0));
     changed(`Stiffness ω0 = ${w0}: ${physTs.length} physics points. Your dots keep their times.`);
   });
+}
+for (const input of document.querySelectorAll('input[name="fix"]')) {
+  input.addEventListener("change", () => { fix = input.value; changed(`Fix: ${input.parentElement.textContent.trim()}.`); });
 }
 for (const input of document.querySelectorAll('input[name="lam"]')) {
   input.addEventListener("change", () => { lam = Number(input.value); changed(`Physics weight λ = ${input.value}.`); });

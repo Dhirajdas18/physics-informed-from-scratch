@@ -129,14 +129,15 @@ function runDerivs(params, t) {
   return { x: h[0], x1: h1[0], x2: h2[0], cache };
 }
 
-// Mean squared spring residual r = x'' + 2d x' + w0^2 x over ts, added into g scaled by `scale`.
-function addPhysics(params, ts, d, w0, g, scale) {
+// Mean (weighted) squared spring residual r = x'' + 2d x' + w0^2 x over ts, added into g
+// scaled by `scale`. weights: optional per-point constants (causal training).
+function addPhysics(params, ts, d, w0, g, scale, weights = null) {
   let loss = 0;
-  for (const t of ts) {
-    const { x, x1, x2, cache } = runDerivs(params, t);
-    const r = x2 + 2 * d * x1 + w0 * w0 * x;
-    loss += r * r;
-    const gr = (scale * 2 * r) / ts.length;
+  for (let n = 0; n < ts.length; n++) {
+    const { x, x1, x2, cache } = runDerivs(params, ts[n]);
+    const r = x2 + 2 * d * x1 + w0 * w0 * x, wn = weights ? weights[n] : 1;
+    loss += wn * r * r;
+    const gr = (scale * 2 * wn * r) / ts.length;
     let ga = Float64Array.of(w0 * w0 * gr), ga1 = Float64Array.of(2 * d * gr), ga2 = Float64Array.of(gr);
     for (let l = params.length - 1; l >= 0; l--) {
       const p = params[l], { h, h1, h2, act } = cache[l];
@@ -179,4 +180,68 @@ export function pinnGrads(params, ts, xs, tsPhys, d, w0, lam) {
   const { loss: data, grads: g } = grads(params, ts, xs);
   const physics = addPhysics(params, tsPhys, d, w0, g, lam);
   return { loss: data + lam * physics, data, physics, grads: g };
+}
+
+const zerosLike = (params) => params.map((p) => ({ W: new Float64Array(p.W.length), b: new Float64Array(p.out) }));
+
+// Squared residual at each t (forward only).
+export function residualSquares(params, ts, d, w0) {
+  return ts.map((t) => {
+    const { x, x1, x2 } = runDerivs(params, t);
+    const r = x2 + 2 * d * x1 + w0 * w0 * x;
+    return r * r;
+  });
+}
+
+// Learning-rate annealing weight (Wang, Teng, Perdikaris 2020, Eq. 40): max|grad L_r| / mean|grad L_d|.
+export function annealWeight(gR, gD) {
+  let mx = 0, sum = 0, n = 0;
+  for (const l of gR) for (const k of ["W", "b"]) for (const v of l[k]) mx = Math.max(mx, Math.abs(v));
+  for (const l of gD) for (const k of ["W", "b"]) for (const v of l[k]) { sum += Math.abs(v); n++; }
+  return mx / (sum / n);
+}
+
+// Causal weights (Wang, Sankaran, Perdikaris 2022, Eq. 3.5): exp(-eps * sum_{k<i} r_k^2).
+export function causalWeights(r2, eps) {
+  let acc = 0;
+  return r2.map((v) => { const w = Math.exp(-eps * acc); acc += v; return w; });
+}
+
+const mix = (ga, ka, gb, kb) => ga.map((l, i) => ({
+  W: l.W.map((v, j) => ka * v + kb * gb[i].W[j]), b: l.b.map((v, j) => ka * v + kb * gb[i].b[j]),
+}));
+
+// Physics-informed training with an optional fix, step for step like numpy_mlp.fit.
+// s: { d, w0, lam, lr, fix: null | "anneal" | "causal", alpha, every, eps, delta, steps (budget) }.
+export function makeTrainer(params, ts, xs, tsPhys, s) {
+  let state = null, lamD = 1, stage = 0, stageSteps = 0, step = 0;
+  const perStage = s.fix === "causal" ? Math.floor(s.steps / s.eps.length) : 0;
+  return {
+    get params() { return params; },
+    get info() { return { steps: step, lamD, stage }; },
+    done: () => step >= s.steps || (s.fix === "causal" && stage === s.eps.length),
+    step() {
+      const gd = grads(params, ts, xs).grads;
+      let g, w = null;
+      if (s.fix === "causal") {
+        w = causalWeights(residualSquares(params, tsPhys, s.d, s.w0), s.eps[stage]);
+        const gp = zerosLike(params);
+        addPhysics(params, tsPhys, s.d, s.w0, gp, 1, w);
+        g = mix(gd, 1, gp, s.lam);
+      } else {
+        const gp = zerosLike(params);
+        addPhysics(params, tsPhys, s.d, s.w0, gp, 1);
+        if (s.fix === "anneal") {
+          if (step % s.every === 0) lamD = (1 - s.alpha) * lamD + s.alpha * annealWeight(gp, gd);
+          g = mix(gd, lamD, gp, 1);
+        } else g = mix(gd, 1, gp, s.lam);
+      }
+      ({ params, state } = adamStep(params, g, state, s.lr));
+      step++;
+      if (s.fix === "causal") {
+        stageSteps++;
+        if (Math.min(...w) > s.delta || stageSteps >= perStage) { stage++; stageSteps = 0; }
+      }
+    },
+  };
 }

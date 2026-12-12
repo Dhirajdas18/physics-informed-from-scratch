@@ -133,3 +133,57 @@ def test_pinn_adam_matches_torch():
     for ours, ref in zip(params, numpy_mlp.params_from_torch(net), strict=True):
         for a, b in zip(ours, ref, strict=True):
             assert np.max(np.abs(a - b)) < 1e-10
+
+
+def test_anneal_weight_numpy_matches_torch():
+    from pinn import train
+
+    net = _net64(seed=2)
+    t, x = _data()
+    tp = _phys_t()
+    params = numpy_mlp.params_from_torch(net)
+    _, gd = numpy_mlp.grads(params, t, x)
+    _, gr = numpy_mlp.physics_grads(params, tp, spring.D, spring.W0)
+    ours = numpy_mlp.anneal_weight(gr, gd)
+    data = ((net(torch.from_numpy(t)) - torch.from_numpy(x)) ** 2).mean()
+    phys = _torch_residual_loss(net, tp)
+    ps = list(net.parameters())
+    ref = train.anneal_weight(torch.autograd.grad(phys, ps, retain_graph=True),
+                              torch.autograd.grad(data, ps))
+    assert abs(ours - ref) / ref < 1e-12
+
+
+def test_causal_physics_grads_match_autograd():
+    from pinn import train
+
+    net = _net64(seed=4)
+    tp = _phys_t()
+    params = numpy_mlp.params_from_torch(net)
+    x, x1, x2, _ = numpy_mlp.derivs(params, tp)
+    r2 = ((x2 + 2 * spring.D * x1 + spring.W0**2 * x) ** 2)[:, 0]
+    w = numpy_mlp.causal_weights(r2, 1e-5)
+    assert w[0] == 1.0 and np.all(np.diff(w) <= 0)
+    loss, grads = numpy_mlp.physics_grads(params, tp, spring.D, spring.W0, weights=w)
+    x, x1, x2 = _autograd_derivs(net, tp)
+    rt2 = ((x2 + 2 * spring.D * x1 + spring.W0**2 * x) ** 2)[:, 0]
+    wt = train.causal_weights(rt2, 1e-5)
+    assert np.allclose(w, wt.numpy(), rtol=1e-12, atol=0)
+    ref = (wt * rt2).mean()
+    ref.backward()
+    assert abs(loss - ref.item()) / ref.item() < 1e-12
+    _check_grads(grads, net)
+
+
+def test_fit_plain_equals_hand_loop():
+    t, x = _data()
+    tp = _phys_t()
+    params = numpy_mlp.params_from_torch(_net64())
+    s = {"d": spring.D, "w0": spring.W0, "lam": 1e-4, "lr": 1e-3}
+    ours, info = numpy_mlp.fit(params, t, x, tp, s, 20)
+    state = None
+    for _ in range(20):
+        _, _, g = numpy_mlp.pinn_grads(params, t, x, tp, spring.D, spring.W0, 1e-4)
+        params, state = numpy_mlp.adam_step(params, g, state, lr=1e-3)
+    assert info["steps"] == 20
+    for a, b in zip(ours, params, strict=True):
+        assert np.array_equal(a[0], b[0]) and np.array_equal(a[1], b[1])

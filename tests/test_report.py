@@ -105,7 +105,7 @@ def test_t3_shape(tmp_path, monkeypatch):
 def test_t3_scores_each_case_against_its_own_spring(tmp_path, monkeypatch):
     import numpy as np
 
-    from pinn import numpy_mlp, spring
+    from pinn import spring
 
     _small_t3(monkeypatch, tmp_path)
     seen = []
@@ -117,11 +117,29 @@ def test_t3_scores_each_case_against_its_own_spring(tmp_path, monkeypatch):
 
     monkeypatch.setattr(train, "get", fake_get)
     monkeypatch.setattr(train, "predict", lambda s, t: spring.exact(t, s["d"], s["w0"]))
-    monkeypatch.setattr(numpy_mlp, "params_from_torch", lambda s: s)
-    monkeypatch.setattr(report, "residual_np", lambda s, t, d, w0: np.zeros_like(t))
+    monkeypatch.setattr(report, "residual", lambda s, t, d, w0: np.zeros_like(t))
     out = report.t3()
     for c in out["cases"]:
         assert c["summary"]["rel_l2"]["max"] < 1e-12
         assert abs(c["summary"]["amplitude_ratio"]["mean"] - 1) < 1e-12
         assert c["last_data_t"] < 0.361  # same 10 early times for every T
     assert {(s["w0"], s["T"], s["n_phys"]) for s in seen} >= {(40.0, 1.0, 60), (20.0, 2.0, 60)}
+
+
+def test_t4_shape(tmp_path, monkeypatch):
+    monkeypatch.setattr(train, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(report, "DATA", tmp_path / "data")
+    monkeypatch.setattr(report, "FIGS", tmp_path / "figs")
+    monkeypatch.setattr(report, "SEEDS", range(2))
+    monkeypatch.setattr(report, "CASES4", ((20.0, 1.0), (40.0, 1.0)))
+    monkeypatch.setattr(report, "SIGMAS", (1.0, 10.0))
+    out = report.t4(steps=30)
+    assert [(c["w0"], c["T"]) for c in out["cases"]] == [(20.0, 1.0), (40.0, 1.0)]
+    for c in out["cases"]:
+        assert set(c["methods"]) == {"none", "fourier", "anneal", "causal"}
+        for m in c["methods"].values():
+            assert m["fails"] == (m["summary"]["rel_l2"]["mean"] > 0.3)
+        assert [r["sigma"] for r in c["sigma_sweep"]] == [1.0, 10.0]
+    assert out["declared"]["fourier"]["sigma"] == 10.0
+    for name in ("t4_results.png", "t4_sigma.png", "t4_fits.png"):
+        assert (tmp_path / "figs" / name).exists()

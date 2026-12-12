@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { init, forward, grads, adamStep, mulberry32, fromJSON, pinnGrads } from "../site/mlp.js";
+import { init, forward, grads, adamStep, mulberry32, fromJSON, pinnGrads, makeTrainer, causalWeights } from "../site/mlp.js";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/mlp_adam50.json", import.meta.url)));
 
@@ -58,4 +58,22 @@ test("pinn_matches_numpy", () => {
   let state = null;
   for (let k = 0; k < px.steps; k++) ({ params, state } = adamStep(params, step(params).grads, state, px.lr));
   assert.ok(maxDiff(params, fromJSON(px.final)) < 1e-12);
+});
+
+test("fixes_match_numpy", () => {
+  const fx2 = JSON.parse(readFileSync(new URL("./fixtures/fix_adam50.json", import.meta.url)));
+  for (const fix of ["anneal", "causal"]) {
+    const f = fx2[fix];
+    const tr = makeTrainer(fromJSON(fx2.init), fx2.t, fx2.x, fx2.t_phys, { ...f.settings, fix, steps: f.budget });
+    while (!tr.done()) tr.step();
+    assert.equal(tr.info.steps, f.info.steps);
+    assert.equal(tr.info.stage, f.info.stage);
+    assert.ok(Math.abs(tr.info.lamD - f.info.lam_d) / f.info.lam_d < 1e-10, fix);
+    assert.ok(maxDiff(tr.params, fromJSON(f.final)) < 1e-10, fix);
+  }
+});
+
+test("causal_weights_by_hand", () => {
+  const w = causalWeights([1, 2, 3, 4], 0.5);
+  [0, 1, 3, 6].forEach((c, i) => assert.ok(Math.abs(w[i] - Math.exp(-0.5 * c)) < 1e-15));
 });

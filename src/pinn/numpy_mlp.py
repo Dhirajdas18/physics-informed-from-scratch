@@ -81,12 +81,30 @@ def _backprop_derivs(params, cache, g, g1, g2):
     return out[::-1]
 
 
-def physics_grads(params, t: np.ndarray, d: float, w0: float):
-    """Mean squared spring residual r = x'' + 2d x' + w0^2 x at t, and its weight gradient."""
+def physics_grads(params, t: np.ndarray, d: float, w0: float, weights=None):
+    """Mean (weighted) squared spring residual r = x'' + 2d x' + w0^2 x at t, and its gradient.
+
+    weights: optional per-point constants (causal training); treated as fixed numbers.
+    """
     x, x1, x2, cache = derivs(params, t)
     r = x2 + 2.0 * d * x1 + w0**2 * x
-    gr = 2.0 * r / r.size  # dL/dr
-    return float(np.mean(r**2)), _backprop_derivs(params, cache, w0**2 * gr, 2.0 * d * gr, gr)
+    w = np.ones_like(r) if weights is None else np.asarray(weights).reshape(r.shape)
+    gr = 2.0 * w * r / r.size  # dL/dr
+    loss = float(np.mean(w * r**2))
+    return loss, _backprop_derivs(params, cache, w0**2 * gr, 2.0 * d * gr, gr)
+
+
+def anneal_weight(g_r, g_d) -> float:
+    """Annealing weight (Wang, Teng, Perdikaris 2020, Eq. 40): max|grad L_r| / mean|grad L_d|."""
+    r = np.concatenate([np.abs(g).ravel() for pair in g_r for g in pair])
+    dd = np.concatenate([np.abs(g).ravel() for pair in g_d for g in pair])
+    return float(r.max() / dd.mean())
+
+
+def causal_weights(r2: np.ndarray, eps: float) -> np.ndarray:
+    """Causal training (Wang, Sankaran, Perdikaris 2022, Eq. 3.5): exp(-eps * sum_{k<i} r_k^2)."""
+    prefix = np.concatenate([[0.0], np.cumsum(r2)[:-1]])  # no cumsum - r2: cancels
+    return np.exp(-eps * prefix)
 
 
 def pinn_grads(params, t_data, x_data, t_phys, d: float, w0: float, lam: float):
@@ -117,3 +135,39 @@ def adam_step(params, grads, state, lr: float = 1e-3, b1=0.9, b2=0.999, eps=1e-8
         new_m.append(tuple(layer_m))
         new_v.append(tuple(layer_v))
     return new_params, {"step": k, "m": new_m, "v": new_v}
+
+
+def _mix(ga, ka: float, gb, kb: float):
+    return [(ka * a + kb * c, ka * b + kb * e) for (a, b), (c, e) in zip(ga, gb, strict=True)]
+
+
+def fit(params, t, x, tp, s: dict, steps: int):
+    """Adam on the physics-informed loss with s["fix"] in (None, "anneal", "causal"), mirroring
+    pinn.train.train step for step (float64). Returns (params, info)."""
+    fix = s.get("fix")
+    state, lam_d, stage, stage_steps = None, 1.0, 0, 0
+    per_stage = s["steps"] // len(s["eps"]) if fix == "causal" else 0
+    step = 0
+    while step < steps and not (fix == "causal" and stage == len(s["eps"])):
+        data, gd = grads(params, t, x)
+        if fix == "causal":
+            xh, x1, x2, _ = derivs(params, tp)
+            r2 = ((x2 + 2 * s["d"] * x1 + s["w0"] ** 2 * xh) ** 2)[:, 0]
+            w = causal_weights(r2, s["eps"][stage])
+            _, gp = physics_grads(params, tp, s["d"], s["w0"], weights=w)
+            g = _mix(gd, 1.0, gp, s["lam"])
+        else:
+            _, gp = physics_grads(params, tp, s["d"], s["w0"])
+            if fix == "anneal":
+                if step % s["every"] == 0:
+                    lam_d = (1 - s["alpha"]) * lam_d + s["alpha"] * anneal_weight(gp, gd)
+                g = _mix(gd, lam_d, gp, 1.0)
+            else:
+                g = _mix(gd, 1.0, gp, s["lam"])
+        params, state = adam_step(params, g, state, s["lr"])
+        step += 1
+        if fix == "causal":
+            stage_steps += 1
+            if w.min() > s["delta"] or stage_steps >= per_stage:
+                stage, stage_steps = stage + 1, 0
+    return params, {"steps": step, "lam_d": lam_d, "stage": stage}

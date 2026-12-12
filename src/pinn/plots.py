@@ -157,21 +157,85 @@ def sweeps(sw: dict, fail: float, path: Path) -> None:
     plt.close(fig)
 
 
-def cases(panels: list, path: Path) -> None:
+def cases(panels: list, path: Path,
+          title: str = "Physics-informed net (blue) vs true motion (grey), seed 0") -> None:
     """Seed-0 guess vs the true motion for each (w0, T) case, failing cases marked in the title."""
     style()
     n = len(panels)
     fig, axes = plt.subplots((n + 1) // 2, 2, figsize=(10, 2.3 * ((n + 1) // 2)), squeeze=False)
-    for ax, (title, fails, t, x, t_data, pred) in zip(axes.flat, panels, strict=False):
+    for ax, (name, fails, t, x, t_data, pred) in zip(axes.flat, panels, strict=False):
         _shade_no_data(ax, float(t_data.max()), float(t.max()))
         ax.plot(t, x, color=TRUE, lw=4, solid_capstyle="round")
         ax.plot(t, np.clip(pred, -2, 2), color=PINN, lw=1.4)
         ax.set(xlim=(0, float(t.max())), ylim=(-1.15, 1.15))
-        ax.set_title(f"{title}: {'fails' if fails else 'passes'}", fontsize=11)
+        ax.set_title(f"{name}: {'fails' if fails else 'passes'}", fontsize=11)
     for ax in list(axes.flat)[n:]:
         ax.set_visible(False)
-    fig.suptitle("Physics-informed net (blue) vs true motion (grey), seed 0", x=0.01, ha="left",
+    fig.suptitle(title, x=0.01, ha="left",
                  fontweight="semibold", color=TEXT)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
+METHOD_STYLE = {"none": ("plain", MUTED), "fourier": ("Fourier features", SERIES[0]),
+                "anneal": ("loss balancing (annealing)", SERIES[1]),
+                "causal": ("causal training", SERIES[2])}
+
+
+def fixes(cases_: list, methods, fail: float, path: Path) -> None:
+    """Relative L2 per case and method: each seed a dot, the mean a short bar."""
+    style()
+    fig, ax = plt.subplots(figsize=(10, 4))
+    k = len(methods)
+    for ci, c in enumerate(cases_):
+        for mi, m in enumerate(methods):
+            label, colour = METHOD_STYLE[m]
+            xpos = ci + (mi - (k - 1) / 2) * 0.18
+            vals = [max(r["rel_l2"], 1e-4) for r in c["methods"][m]["seeds"]]
+            ax.scatter([xpos] * len(vals), vals, s=14, color=colour, alpha=0.8, lw=0,
+                       label=label if ci == 0 else None)
+            mean = c["methods"][m]["summary"]["rel_l2"]["mean"]
+            ax.plot([xpos - 0.07, xpos + 0.07], [mean, mean], color=colour, lw=2.4)
+    ax.axhline(fail, color=TEXT_2, ls=":", lw=1.2)
+    ax.text(len(cases_) - 0.5, fail * 1.15, "fails above this line", ha="right", color=TEXT_2,
+            fontsize=9)
+    ax.set_xticks(range(len(cases_)),
+                  [f"ω0 = {c['w0']:g}, T = {c['T']:g}" for c in cases_])
+    ax.set(yscale="log", ylabel="relative L2 after the last dot", xlim=(-0.5, len(cases_) - 0.5))
+    ax.set_title("Each fix alone, same 20,000 steps (dots = 5 seeds, bar = mean)")
+    ax.legend(loc="lower left", bbox_to_anchor=(0, 1.08), ncols=4)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def sigma_sweep(cases_: list, declared: float, fail: float, path: Path) -> None:
+    """Fourier features: relative L2 vs the scale sigma, one line per case (mean of 5 seeds)."""
+    style()
+    fig, ax = plt.subplots(figsize=(8, 3.8))
+    ends = []
+    for i, c in enumerate(cases_):
+        sg = [r["sigma"] for r in c["sigma_sweep"]]
+        v = [r["summary"]["rel_l2"]["mean"] for r in c["sigma_sweep"]]
+        ax.plot(sg, v, color=SERIES[i], marker="o", ms=5)
+        ends.append((v[-1], sg[-1], f"ω0 = {c['w0']:g}, T = {c['T']:g}"))
+    # end labels at least 0.07 decades apart so close lines stay readable
+    y_prev = -np.inf
+    for v, x_end, label in sorted(ends):
+        y = max(np.log10(v), y_prev + 0.07)
+        ax.annotate(label, (x_end, v), xytext=(x_end * 1.12, 10 ** y), va="center",
+                    color=TEXT_2, fontsize=9)
+        y_prev = y
+    ax.axhline(fail, color=TEXT_2, ls=":", lw=1.2)
+    ax.axvline(declared, color=TEXT_2, lw=1, alpha=0.6)
+    ax.set(xscale="log", yscale="log", xlabel="σ (scale of the Fourier frequencies)",
+           ylabel="relative L2 after the last dot")
+    sg = [r["sigma"] for r in cases_[0]["sigma_sweep"]]
+    ax.set_xticks(sg, [f"{x:g}" for x in sg])
+    ax.minorticks_off()
+    ax.set_xlim(sg[0] * 0.8, sg[-1] * 3)
+    ax.set_title(f"Fourier features: the scale σ (declared before any run: {declared:g})")
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)

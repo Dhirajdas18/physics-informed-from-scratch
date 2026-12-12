@@ -53,6 +53,12 @@
         <label><input type="radio" name="lam" value="0.0001" checked> 0.0001</label>
         <label><input type="radio" name="lam" value="0.001"> 0.001</label>
       </fieldset>
+      <fieldset>
+        <legend>Fix for the physics-informed net</legend>
+        <label><input type="radio" name="fix" value="none" checked> none</label>
+        <label><input type="radio" name="fix" value="anneal"> loss balancing</label>
+        <label><input type="radio" name="fix" value="causal"> causal training</label>
+      </fieldset>
     </div>
     <div class="controls">
       <button type="button" id="train" class="act" disabled>Train both nets</button>
@@ -63,7 +69,13 @@
     <p class="note">The physics-informed net takes a few seconds longer: each step also works out
       the net's speed and acceleration at every physics point. A stiffer spring swings faster, so it
       gets more physics points (30 at ω0 = 20, up to 120 at ω0 = 80) and trains up to about 4 times
-      slower (about 30 seconds on a laptop at ω0 = 80). Stiffer springs and other weights are where this simple recipe starts to fail.</p>
+      slower (about 30 seconds on a laptop at ω0 = 80). Stiffer springs and other weights are where this simple recipe starts to fail.
+      Loss balancing sets the weight between the dots and the equation by itself every 10 steps
+      (the λ choice is then unused); causal training makes the net get early times right before
+      later ones, and may stop before 20,000 steps. With their papers' settings both fail, even
+      on the soft spring. Fourier features, the third fix in the
+      write-up, are left out here: with 256 frequencies each training step took 3 times as long in the Python
+      version.</p>
   </main>
   <script type="module" src="lab.js"></script>
 </body>
