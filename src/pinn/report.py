@@ -26,6 +26,16 @@ def summary(rows: list[dict], keys) -> dict:
                 "max": float(np.max([r[k] for r in rows]))} for k in keys}
 
 
+def loss_stats(curve, below: float = 1e-6, late_from: int = 5000) -> dict:
+    """First logged step with loss < `below` (None if never), and loss range from `late_from` on."""
+    steps = np.array([c[0] for c in curve])
+    loss = np.array([c[1] for c in curve])
+    hit = steps[loss < below]
+    late = loss[steps >= late_from] if (steps >= late_from).any() else loss[-1:]
+    return {"first_step_below_1e-6": float(hit[0]) if hit.size else float("nan"),
+            "late_loss_min": float(late.min()), "late_loss_max": float(late.max())}
+
+
 def _save(name: str, out: dict) -> dict:
     DATA.mkdir(parents=True, exist_ok=True)
     (DATA / f"{name}.json").write_text(json.dumps(out, indent=2) + "\n")
@@ -53,7 +63,7 @@ def t1(**overrides) -> dict:
         pred = train.predict(run["net"], t)
         rows.append({"seed": seed, **errors(pred, x, mask),
                      "data_mse": float(np.mean((pred[idx] - x[idx]) ** 2)),
-                     "seconds": run["seconds"]})
+                     "seconds": run["seconds"], **loss_stats(run["loss_curve"])})
         preds.append(pred)
         curves.append(run["loss_curve"])
     out = {"settings": s,
@@ -61,7 +71,8 @@ def t1(**overrides) -> dict:
            "no_data_points": int(mask.sum()),
            "exact_vs_ode_max_diff": exact_vs_ode(s["d"], s["w0"]),
            "seeds": rows,
-           "summary": summary(rows, ("mean_abs", "max_abs", "rel_l2", "data_mse", "seconds"))}
+           "summary": summary(rows, ("mean_abs", "max_abs", "rel_l2", "data_mse", "seconds",
+                                   "first_step_below_1e-6", "late_loss_min", "late_loss_max"))}
     plots.fit(t, x, t_data, x[idx], [("data-only net", preds[0], plots.DATA_ONLY, "--")],
               "Trained on 10 early points only (seed 0)", FIGS / "t1_fit.png")
     plots.loss_curves(curves, plots.DATA_ONLY, "Data-only net: the loss on its 10 points",

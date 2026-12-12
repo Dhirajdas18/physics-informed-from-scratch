@@ -9,7 +9,8 @@ def test_t1_shape(tmp_path, monkeypatch):
     monkeypatch.setattr(report, "FIGS", tmp_path / "figs")
     out = report.t1(steps=200)
     assert len(out["seeds"]) == 5
-    for key in ("mean_abs", "max_abs", "rel_l2", "data_mse", "seconds"):
+    for key in ("mean_abs", "max_abs", "rel_l2", "data_mse", "seconds", "first_step_below_1e-6",
+                "late_loss_min", "late_loss_max"):
         assert set(out["summary"][key]) == {"mean", "min", "max"}
     assert out["exact_vs_ode_max_diff"] < 1e-8
     assert json.loads((tmp_path / "data" / "t1.json").read_text())["settings"]["steps"] == 200

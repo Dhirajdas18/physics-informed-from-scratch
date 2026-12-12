@@ -60,8 +60,9 @@ say how it measures error. Here it is the mean |error| after the last measuremen
 
 ![Loss on the 10 points per step, 5 seeds](docs/t1_loss.png)
 
-The loss falls to around 1e-6 within about 2,500 steps. After that Adam bounces it between roughly
-1e-10 and 1e-4 without settling. More steps would not help: the points are already fitted.
+The loss drops below 1e-6 by step 1,500 to 2,800, depending on the seed. From step 5,000 on, Adam
+keeps bouncing it between about 1e-10 and 1e-4 (the extremes over all seeds are 2.6e-14 and
+6.5e-4) without settling. More steps would not help: the points are already fitted.
 
 **In the lab** the same network runs in JavaScript (`site/mlp.js`, checked against the NumPy
 version in `tests/mlp.test.mjs`). It trains in a Web Worker from the dots you place.
