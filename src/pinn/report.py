@@ -4,9 +4,10 @@ import json
 from pathlib import Path
 
 import numpy as np
+import torch
 from scipy.integrate import solve_ivp
 
-from pinn import plots, spring, train
+from pinn import models, numpy_mlp, plots, spring, train
 
 DATA = Path("docs/data")
 FIGS = Path("docs")
@@ -78,3 +79,102 @@ def t1(**overrides) -> dict:
     plots.loss_curves(curves, plots.DATA_ONLY, "Data-only net: the loss on its 10 points",
                       FIGS / "t1_loss.png")
     return _save("t1", out)
+
+
+def residual_np(params, t: np.ndarray, d: float, w0: float) -> np.ndarray:
+    """Spring residual x'' + 2d x' + w0^2 x of a net (NumPy float64 params) at times t."""
+    x, x1, x2, _ = numpy_mlp.derivs(params, t[:, None])
+    return (x2 + 2 * d * x1 + w0**2 * x)[:, 0]
+
+
+def numpy_check(d: float = spring.D, w0: float = spring.W0, lam: float = 1e-4) -> dict:
+    """Seed-0 init in float64: hand x, x', x'', loss and weight grads vs PyTorch autograd."""
+    torch.manual_seed(0)
+    net = models.mlp().double()
+    params = numpy_mlp.params_from_torch(net)
+    t_data, _ = spring.data(spring.grid())
+    t, x = t_data[:, None], spring.exact(t_data, d, w0)[:, None]
+    tp = np.linspace(0, 1, 30)[:, None]
+    ours = numpy_mlp.derivs(params, tp)[:3]
+    tt = torch.from_numpy(tp).requires_grad_(True)
+    xp = net(tt)
+    x1 = torch.autograd.grad(xp, tt, torch.ones_like(xp), create_graph=True)[0]
+    x2 = torch.autograd.grad(x1, tt, torch.ones_like(x1), create_graph=True)[0]
+    loss, _, grads = numpy_mlp.pinn_grads(params, t, x, tp, d, w0, lam)
+    ref, _, _ = train.pinn_loss(net, torch.from_numpy(t), torch.from_numpy(x),
+                                torch.from_numpy(tp), d, w0, lam)
+    ref.backward()
+    rel = [float(np.max(np.abs(g - p.grad.numpy())) / np.max(np.abs(p.grad.numpy())))
+           for g, p in zip([g for pair in grads for g in pair], net.parameters(), strict=True)]
+    diff = lambda a, b: float(np.max(np.abs(a - b.detach().numpy())))  # noqa: E731
+    return {"x_max_abs": diff(ours[0], xp), "x1_max_abs": diff(ours[1], x1),
+            "x2_max_abs": diff(ours[2], x2), "loss_rel": abs(loss - ref.item()) / ref.item(),
+            "grad_max_rel": max(rel)}
+
+
+def _rms(v: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(v**2)))
+
+
+def t2(**overrides) -> dict:
+    """Physics-informed net vs the data-only net on 5 seeds, plus the NumPy rebuild check."""
+    s = train.settings("pinn", **overrides)
+    shared = {k: v for k, v in overrides.items() if k in train.DEFAULTS}
+    t = spring.grid()
+    x = spring.exact(t, s["d"], s["w0"])
+    t_data, idx = spring.data(t)
+    mask = spring.no_data_mask(t, t_data)
+    tp = np.linspace(0, 1, s["n_phys"])
+    FIGS.mkdir(parents=True, exist_ok=True)
+
+    def score(run):
+        pred = train.predict(run["net"], t)
+        params = numpy_mlp.params_from_torch(run["net"])
+        return pred, {**errors(pred, x, mask),
+                      "data_mse": float(np.mean((pred[idx] - x[idx]) ** 2)),
+                      "residual_rms_points": _rms(residual_np(params, tp, s["d"], s["w0"])),
+                      "residual_rms_grid": _rms(residual_np(params, t, s["d"], s["w0"])),
+                      "seconds": run["seconds"]}
+
+    rows, data_rows, preds = [], [], {}
+    for seed in SEEDS:
+        run = train.get("pinn", seed, **overrides)
+        pred, row = score(run)
+        _, _, data, phys = run["loss_curve"][-1]
+        late = {}  # each term's range from step 5000 on: Adam keeps spiking
+        for name, i in (("data_term", 2), ("physics_term", 3)):
+            st = loss_stats([(c[0], c[i]) for c in run["loss_curve"]])
+            late[f"{name}_late_min"], late[f"{name}_late_max"] = (st["late_loss_min"],
+                                                                st["late_loss_max"])
+        rows.append({"seed": seed, **row, "data_term": data, "physics_term": phys, **late})
+        dpred, drow = score(train.get("data", seed, **shared))
+        data_rows.append({"seed": seed, **drow})
+        if seed == 0:
+            preds = {"pinn": pred, "data": dpred, "curve": run["loss_curve"],
+                     "params": {"pinn": numpy_mlp.params_from_torch(run["net"]),
+                                "data": numpy_mlp.params_from_torch(
+                                    train.get("data", 0, **shared)["net"])}}
+    keys = ("mean_abs", "max_abs", "rel_l2", "data_mse", "residual_rms_points",
+            "residual_rms_grid", "seconds")
+    summ = summary(rows, (*keys, "data_term", "physics_term", "data_term_late_min",
+                          "data_term_late_max", "physics_term_late_min", "physics_term_late_max"))
+    summ_d = summary(data_rows, keys)
+    per = [{"r": d["mean_abs"] / p["mean_abs"]} for d, p in zip(data_rows, rows, strict=True)]
+    out = {"settings": s, "physics_points": len(tp),
+           "seeds": rows, "data_only": data_rows, "summary": summ, "summary_data_only": summ_d,
+           "ratio": {"of_means": summ_d["mean_abs"]["mean"] / summ["mean_abs"]["mean"],
+                     "per_seed": summary(per, ("r",))["r"], "seed0": per[0]["r"]},
+           "pinn_better_seeds": sum(p["mean_abs"] < d["mean_abs"]
+                                    for p, d in zip(rows, data_rows, strict=True)),
+           "numpy_check": numpy_check(s["d"], s["w0"], s["lam"])}
+    plots.fit(t, x, t_data, x[idx],
+              [("data-only net", preds["data"], plots.DATA_ONLY, "--"),
+               ("physics-informed net", preds["pinn"], plots.PINN, "-")],
+              "Same 10 points, plus the spring's equation (seed 0)", FIGS / "t2_fit.png")
+    plots.loss_terms(preds["curve"], "Physics-informed net: the two parts of its loss (seed 0)",
+                     FIGS / "t2_loss.png")
+    plots.residual(t, {name: np.abs(residual_np(p, t, s["d"], s["w0"]))
+                       for name, p in preds["params"].items()},
+                   tp, "How far each net is from obeying the equation (seed 0)",
+                   FIGS / "t2_residual.png")
+    return _save("t2", out)

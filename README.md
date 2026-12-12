@@ -6,12 +6,13 @@ predict where it has never seen data. This repo builds that up from scratch, the
 the trick breaks, whether published fixes repair it, and when an ordinary solver is simply better.
 
 **Live lab:** [dhirajdas18.github.io/physics-informed-from-scratch](https://dhirajdas18.github.io/physics-informed-from-scratch/).
-Place measurements on the spring and train a network on them, right in your browser.
+Place measurements on the spring and train two networks on them, right in your browser: one sees
+only the data, the other is also told the spring's equation.
 
 ## Features
 
 - [x] 1. The spring, its exact solution, and a data-only net
-- [ ] 2. Physics in the loss
+- [x] 2. Physics in the loss
 - [ ] 3. Where it breaks
 - [ ] 4. Published fixes
 - [ ] 5. Learning unknown constants
@@ -68,6 +69,66 @@ keeps bouncing it between about 1e-10 and 1e-4 (the extremes over all seeds are 
 version in `tests/mlp.test.mjs`). It trains in a Web Worker from the dots you place.
 
 Run it: `uv sync`, `uv run pytest`, `uv run pinn report 1`.
+
+## 2. Physics in the loss
+
+The second net is the same size, starts from the same random weights and sees the same 10 points.
+Its loss gets one extra term:
+
+  L = mean over the 10 points of (x_θ − x)² + λ · mean over 30 physics points of r²,
+  r = x_θ″ + 2d·x_θ′ + ω0²·x_θ,  λ = 1e-4.
+
+r is how far the net's curve is from obeying the spring's equation. The physics points are 30
+evenly spaced times on [0, 1], and 19 of them fall after the last measurement. They need no
+measurements, only the net's own output and its first and second derivatives with respect to t.
+PyTorch gets those derivatives from autograd. `src/pinn/numpy_mlp.py` works them out by hand,
+layer by layer: a linear layer passes derivatives straight through the weights, and a tanh layer
+turns z′ into (1 − a²)·z′ and z″ into (1 − a²)·z″ − 2a(1 − a²)·z′², where a = tanh z. The weight
+gradient then runs backwards through all three quantities at once. From the same seed-0 weights in
+float64, the hand version and autograd agree on x, x′ and x″ to 8e-17, on the loss to a relative
+1.2e-16, and on every weight gradient to a relative 6.0e-16. Over 50 Adam steps the weights stay
+within 1e-10.
+
+![With the equation in its loss, the net follows the true motion past its last measurement](docs/t2_fit.png)
+
+On the same 5 seeds, after the last measurement (`docs/data/t2.json`):
+
+| | data-only net | physics-informed net |
+|---|---|---|
+| mean \|error\| | 0.540 (0.411 to 0.633) | 0.0070 (0.0038 to 0.0121) |
+| max \|error\| | 0.900 (0.763 to 1.016) | 0.0143 (0.0089 to 0.0187) |
+| relative L2 | 3.14 (2.43 to 3.68) | 0.040 (0.023 to 0.064) |
+| mean squared error on its 10 points | 1.8e-5 | 5.2e-5 |
+| training time, CPU | 1.9 s | 5.5 s |
+
+The physics-informed net is better on all 5 seeds. Its mean error is 78 times smaller than the
+data-only net's (seed by seed, between 50 and 130 times). The post reports 0.0032 and "186×".
+Seed 0 here gives 0.0121, so 50 times. I haven't tested why, but two things differ. The post
+doesn't say how it measures error, so mine may not be the same measure. And Adam doesn't settle: the loss
+keeps spiking (chart below), and seeds 0 and 1 happen to stop on a spike, with their data term 83
+and 13 times above its lowest value after step 5,000. Those two seeds have the largest errors. I
+kept the fixed rule (use the weights at step 20,000) rather than pick a better-looking checkpoint.
+
+![The data term and the weighted physics term of the loss, seed 0](docs/t2_loss.png)
+
+For the first 1,000 steps the net sits near zero, which makes r small and the data term large.
+Then it starts fitting the points, the physics term jumps up, and both fall together. The physics
+term, multiplied by λ, ends up larger than the data term.
+
+![How far each net is from obeying the equation, along t](docs/t2_residual.png)
+
+The equation is only enforced at the 30 ticks, so it's worth checking what happens between them.
+The physics-informed net's residual has an RMS of 2.8 at the physics points and 9.8 over all 500
+grid points (mean of 5 seeds), so the net obeys the equation less well between the ticks than on
+them. The worst stretch is the first gap, from t = 0 to 0.034, where seed 0 reaches about 100;
+leaving that gap out, the RMS is still 2.2 to 9.8 depending on the seed. For scale, each term of the equation is up to about 400 here
+(ω0² = 400). The data-only net is at about 190 everywhere.
+
+**In the lab** both nets train side by side in two Web Workers. The JavaScript physics gradient
+(`pinnGrads` in `site/mlp.js`) is checked against the NumPy version over 50 Adam steps to 1e-12.
+20,000 physics-informed steps take about 7.4 s in Node on an M-series Mac.
+
+Run it: `uv run pinn report 2`.
 
 ## Credits
 

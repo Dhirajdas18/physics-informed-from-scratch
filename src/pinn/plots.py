@@ -50,6 +50,7 @@ ACCENT = SERIES[0]
 
 TRUE = MUTED  # the true motion: a wide grey band under the nets' lines
 DATA_ONLY = SERIES[1]
+PINN = SERIES[0]
 
 
 def _shade_no_data(ax, t_last: float, t_end: float) -> None:
@@ -89,6 +90,44 @@ def loss_curves(curves: list[list[tuple[int, float]]], colour: str, title: str,
     ax.set_title(title)
     ax.text(0.99, 0.95, f"{len(curves)} seeds", transform=ax.transAxes, ha="right", va="top",
             color=TEXT_2)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def loss_terms(curve: list[tuple[int, float, float, float]], title: str, path: Path) -> None:
+    """The data term and the weighted physics term of one run, log scale, named at line ends."""
+    style()
+    fig, ax = plt.subplots(figsize=(7, 3.4))
+    steps = [c[0] for c in curve]
+    for i, (label, colour) in enumerate((("data term", SERIES[2]),
+                                         ("physics term (x λ)", SERIES[3])), start=2):
+        values = [c[i] for c in curve]
+        ax.plot(steps, values, color=colour, lw=1.6)
+        ax.annotate(label, (steps[-1], values[-1]), xytext=(6, 0), textcoords="offset points",
+                    va="center", color=TEXT_2)
+    ax.set(xlabel="training step", ylabel="loss", yscale="log", xlim=(0, steps[-1] * 1.22))
+    ax.set_title(title)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def residual(t, abs_r: dict[str, np.ndarray], t_phys, title: str, path: Path) -> None:
+    """|x'' + 2d x' + w0^2 x| along t for the data-only and physics-informed nets."""
+    style()
+    fig, ax = plt.subplots(figsize=(9, 3.4))
+    names = {"data": ("data-only net", DATA_ONLY, "--"),
+             "pinn": ("physics-informed net", PINN, "-")}
+    for key, r in abs_r.items():
+        label, colour, dash = names[key]
+        ax.plot(t, r, color=colour, ls=dash, label=label)
+    ax.plot(t_phys, np.full(len(t_phys), 0.03), "|", color=TEXT, ms=9, clip_on=False,
+            transform=ax.get_xaxis_transform(), label=f"{len(t_phys)} physics points")
+    ax.set(xlabel="time t", ylabel="|residual|", yscale="log", xlim=(0, float(t.max())),
+           ylim=(1e-2, 1e5))
+    ax.set_title(title)
+    ax.legend(loc="upper right", ncols=3)
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
