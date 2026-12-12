@@ -1,4 +1,4 @@
-import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS } from "./lab-core.js";
+import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS, hitPoint, DragTracker } from "./lab-core.js";
 
 const STEPS = 20000; // timing spike: 20,000 steps take ~1.6 s in Node
 const LR = 1e-3;
@@ -108,11 +108,13 @@ function train() {
 
 // Pointer: tap near a dot picks and drags it; tap elsewhere adds a dot at that time.
 let dragging = false;
+const drag = new DragTracker(4);
 canvas.addEventListener("pointerdown", (e) => {
   const r = canvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
-  const hit = pts.findIndex((i) => Math.hypot(toX(grid[i]) - px, toY(truth[i]) - py) < 16);
+  const hit = hitPoint(pts.map((i) => toX(grid[i])), pts.map((i) => toY(truth[i])), px, py);
   if (hit >= 0) {
-    picked = hit; dragging = true; canvas.setPointerCapture(e.pointerId); draw(); return;
+    picked = hit; dragging = true; drag.start(px, toX(grid[pts[hit]]));
+    canvas.setPointerCapture(e.pointerId); draw(); return;
   }
   if (pts.length >= MAX_POINTS) { statusEl.textContent = `${MAX_POINTS} dots is the most. Drag one, or remove one first.`; return; }
   const i = nearestIndex(grid, fromX(px));
@@ -122,7 +124,9 @@ canvas.addEventListener("pointerdown", (e) => {
 canvas.addEventListener("pointermove", (e) => {
   if (!dragging || picked < 0) return;
   const r = canvas.getBoundingClientRect();
-  const target = nearestIndex(grid, fromX(e.clientX - r.left));
+  const dotX = drag.move(e.clientX - r.left);
+  if (dotX === null) return;
+  const target = nearestIndex(grid, fromX(dotX));
   if (target === pts[picked]) return;
   ({ pts, k: picked } = movePoint(pts, picked, target - pts[picked], grid.length));
   changed();

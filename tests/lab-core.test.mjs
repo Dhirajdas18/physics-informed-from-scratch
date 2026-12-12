@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS } from "../site/lab-core.js";
+import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS, hitPoint, DragTracker } from "../site/lab-core.js";
 
 const grid = Array.from({ length: 11 }, (_, i) => i / 10);
 
@@ -37,4 +37,19 @@ test("stale_run_ignored", () => {
   const b = gate.start();
   assert.equal(gate.accept({ runId: a }), false);
   assert.equal(gate.accept({ runId: b }), true);
+});
+
+test("hit_picks_nearest_dot_and_scales_with_spacing", () => {
+  const xs = [100, 111, 122], ys = [50, 50, 50];
+  assert.equal(hitPoint(xs, ys, 110, 50), 1); // 4th-vs-5th dot case: nearest wins, not first
+  assert.equal(hitPoint(xs, ys, 105.5, 50), -1); // halfway between dots: room to add a new one
+  assert.equal(hitPoint([100, 300], [50, 50], 112, 50), 0); // far apart: full 16px radius
+  assert.equal(hitPoint([], [], 0, 0), -1);
+});
+
+test("drag_keeps_grab_offset_and_ignores_jitter", () => {
+  const d = new DragTracker(4);
+  d.start(108, 100); // grabbed 8px right of the dot's centre at x = 100
+  assert.equal(d.move(110), null); // 2px of jitter: no move
+  assert.equal(d.move(118), 110); // past threshold: dot centre follows, offset kept
 });

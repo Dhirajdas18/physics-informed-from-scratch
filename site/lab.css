@@ -32,7 +32,7 @@ figure { margin: 1.5rem 0 0; }
 .legend { list-style: none; display: flex; flex-wrap: wrap; gap: 0.3rem 1.25rem; margin: 0 0 0.5rem; padding: 0; color: var(--muted); font-size: 0.9rem; }
 .legend li { display: inline-flex; align-items: center; gap: 0.45rem; }
 .key { display: inline-block; width: 1.4rem; height: 0; }
-.key.truth { border-top: 5px solid #a3a29c; border-radius: 3px; }
+.key.truth { height: 5px; background: #a3a29c; border-radius: 3px; }
 .key.net { border-top: 2px dashed #eb6834; }
 .key.dot { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: #0b0b0b; }
 .key.shade { height: 0.8rem; background: rgba(223,230,236,0.9); border: 1px solid var(--grid); }
@@ -69,13 +69,6 @@ kbd { font: inherit; font-size: 0.85em; padding: 0 0.3em; border: 1px solid var(
 .note { color: var(--muted); font-size: 0.9rem; }
 
 @media (max-width: 720px) {
-  .legend { list-style: none; display: flex; flex-wrap: wrap; gap: 0.3rem 1.25rem; margin: 0 0 0.5rem; padding: 0; color: var(--muted); font-size: 0.9rem; }
-.legend li { display: inline-flex; align-items: center; gap: 0.45rem; }
-.key { display: inline-block; width: 1.4rem; height: 0; }
-.key.truth { border-top: 5px solid #a3a29c; border-radius: 3px; }
-.key.net { border-top: 2px dashed #eb6834; }
-.key.dot { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: #0b0b0b; }
-.key.shade { height: 0.8rem; background: rgba(223,230,236,0.9); border: 1px solid var(--grid); }
-#chart { aspect-ratio: 1.3; }
+  #chart { aspect-ratio: 1.3; }
   .controls button { flex: 1 1 100%; }
 }

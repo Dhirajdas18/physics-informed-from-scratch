@@ -32,18 +32,18 @@ def _save(name: str, out: dict) -> dict:
     return out
 
 
-def exact_vs_ode() -> float:
+def exact_vs_ode(d: float = spring.D, w0: float = spring.W0) -> float:
     t = spring.grid()
-    d, w0 = spring.D, spring.W0
     sol = solve_ivp(lambda _, y: [y[1], -2 * d * y[1] - w0**2 * y[0]], (0, 1), [1.0, 0.0],
                     t_eval=t, method="RK45", rtol=1e-11, atol=1e-12)
-    return float(np.max(np.abs(sol.y[0] - spring.exact(t))))
+    return float(np.max(np.abs(sol.y[0] - spring.exact(t, d, w0))))
 
 
 def t1(**overrides) -> dict:
     """Data-only net on 5 seeds: error where there is no data."""
+    s = train.settings("data", **overrides)
     t = spring.grid()
-    x = spring.exact(t)
+    x = spring.exact(t, s["d"], s["w0"])
     t_data, idx = spring.data(t)
     mask = spring.no_data_mask(t, t_data)
     rows, preds, curves = [], [], []
@@ -56,10 +56,10 @@ def t1(**overrides) -> dict:
                      "seconds": run["seconds"]})
         preds.append(pred)
         curves.append(run["loss_curve"])
-    out = {"settings": train.settings("data", **overrides),
+    out = {"settings": s,
            "data_points": len(t_data), "last_data_t": float(t_data.max()),
            "no_data_points": int(mask.sum()),
-           "exact_vs_ode_max_diff": exact_vs_ode(),
+           "exact_vs_ode_max_diff": exact_vs_ode(s["d"], s["w0"]),
            "seeds": rows,
            "summary": summary(rows, ("mean_abs", "max_abs", "rel_l2", "data_mse", "seconds"))}
     plots.fit(t, x, t_data, x[idx], [("data-only net", preds[0], plots.DATA_ONLY, "--")],

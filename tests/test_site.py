@@ -32,5 +32,10 @@ def test_js_fixture_is_current():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     saved = json.loads((ROOT / "tests/fixtures/mlp_adam50.json").read_text())
-    fresh = json.loads(json.dumps(mod.fixture()))
-    assert saved == fresh
+    fresh = mod.fixture()
+    # BLAS sums in a different order on Linux (OpenBLAS) than macOS (Accelerate): allow 1e-12.
+    for key in ("init", "final"):
+        for a, b in zip(saved[key], fresh[key], strict=True):
+            for part in ("W", "b"):
+                assert np.allclose(a[part], np.asarray(b[part]), rtol=0, atol=1e-12)
+    assert saved["t"] == fresh["t"] and saved["steps"] == fresh["steps"]

@@ -36,3 +36,28 @@ export class RunGate {
   start() { return ++this.#current; }
   accept(msg) { return msg.runId === this.#current; }
 }
+
+// Index of the dot nearest to (px, py) within the hit radius, else -1. The radius shrinks to
+// under half the gap to the closest neighbour, so crowded dots on phones stay tappable apart.
+export function hitPoint(xs, ys, px, py, radius = 16) {
+  let best = -1, bestD = Infinity;
+  xs.forEach((x, k) => {
+    const gaps = [xs[k - 1], xs[k + 1]].filter((v) => v !== undefined).map((v) => Math.abs(v - x));
+    const r = Math.min(radius, ...gaps.map((g) => g * 0.45));
+    const dist = Math.hypot(x - px, ys[k] - py);
+    if (dist < r && dist < bestD) { best = k; bestD = dist; }
+  });
+  return best;
+}
+
+// Drag in screen x: keeps where in the dot it was grabbed, and ignores jitter below `threshold`
+// px (a tap on a phone fires small pointermoves). move() returns the dot's new centre x or null.
+export class DragTracker {
+  constructor(threshold = 4) { this.threshold = threshold; }
+  start(pointerX, dotX) { this.x0 = pointerX; this.offset = dotX - pointerX; this.moving = false; }
+  move(pointerX) {
+    if (!this.moving && Math.abs(pointerX - this.x0) < this.threshold) return null;
+    this.moving = true;
+    return pointerX + this.offset;
+  }
+}
