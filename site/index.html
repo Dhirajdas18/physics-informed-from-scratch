@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Teach a net physics</title>
+  <meta name="description" content="Place a few measurements of a bouncing spring and train a small neural network on them, right in your browser. See what it guesses where it has no data.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M1 8 Q4 1 7 8 T13 8%22 fill=%22none%22 stroke=%22%232a78d6%22 stroke-width=%222%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body>
+  <header>
+    <h1>Teach a net physics</h1>
+    <p>The grey line is a spring bouncing and slowly settling. The black dots are measurements of
+      it. Train a small neural network on those dots, right here in your browser, and see what it
+      guesses for the times after your last dot, where it has no data. Click or tap the line to add
+      a dot (10 at most), drag a dot to move it.</p>
+    <p class="source"><a href="https://github.com/Dhirajdas18/physics-informed-from-scratch">Code and findings on GitHub</a></p>
+  </header>
+
+  <main>
+    <figure>
+      <ul class="legend" aria-hidden="true">
+        <li><span class="key truth"></span>true motion</li>
+        <li><span class="key dot"></span>your measurements</li>
+        <li><span class="key net"></span>data-only net's guess</li>
+        <li><span class="key shade"></span>after your last dot (no data)</li>
+      </ul>
+      <canvas id="chart" tabindex="0" aria-describedby="keys result"
+        aria-label="Chart of the spring's motion over time with your measurement dots"></canvas>
+      <figcaption id="keys">Keyboard: focus the chart, then <kbd>↑</kbd>/<kbd>↓</kbd> pick a dot,
+        <kbd>←</kbd>/<kbd>→</kbd> move it (hold <kbd>Shift</kbd> for bigger steps),
+        <kbd>A</kbd> adds a dot in the widest gap, <kbd>Delete</kbd> removes the picked dot.</figcaption>
+    </figure>
+    <div class="controls">
+      <button type="button" id="train" class="act">Train the data-only net</button>
+      <button type="button" id="reset" class="plain">Back to the 10 early dots</button>
+      <span id="status" class="status"></span>
+    </div>
+    <p id="result" class="readout" aria-live="polite"></p>
+    <p class="note">Coming next: a second net that is also told the spring's equation.</p>
+  </main>
+  <script type="module" src="lab.js"></script>
+</body>
+</html>

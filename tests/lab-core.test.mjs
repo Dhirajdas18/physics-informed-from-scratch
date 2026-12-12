@@ -1,0 +1,40 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS } from "../site/lab-core.js";
+
+const grid = Array.from({ length: 11 }, (_, i) => i / 10);
+
+test("nearest_index_clamps", () => {
+  assert.equal(nearestIndex(grid, 0.34), 3);
+  assert.equal(nearestIndex(grid, -5), 0);
+  assert.equal(nearestIndex(grid, 7), 10);
+});
+
+test("add_point_keeps_sorted_unique_and_capped", () => {
+  let pts = [];
+  for (const i of [5, 2, 5, 9]) pts = addPoint(pts, i);
+  assert.deepEqual(pts, [2, 5, 9]);
+  pts = Array.from({ length: MAX_POINTS }, (_, i) => i);
+  assert.equal(addPoint(pts, 20), pts); // full: unchanged
+});
+
+test("move_point_stays_in_grid_and_never_merges", () => {
+  assert.deepEqual(movePoint([2, 5], 0, 1, 11).pts, [3, 5]);
+  assert.deepEqual(movePoint([2, 5], 1, 99, 11).pts, [2, 10]);
+  const r = movePoint([4, 5], 0, 1, 11); // would land on 5: stays put
+  assert.deepEqual(r.pts, [4, 5]);
+});
+
+test("no_data_error_after_last_point", () => {
+  const x = grid.map(() => 0), pred = grid.map((_, i) => (i > 7 ? 0.3 : 9));
+  assert.ok(Math.abs(noDataError(pred, x, [1, 7]) - 0.3) < 1e-12);
+  assert.equal(noDataError(pred, x, [10]), null); // last point at the end: no such stretch
+});
+
+test("stale_run_ignored", () => {
+  const gate = new RunGate();
+  const a = gate.start();
+  const b = gate.start();
+  assert.equal(gate.accept({ runId: a }), false);
+  assert.equal(gate.accept({ runId: b }), true);
+});

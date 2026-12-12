@@ -13,4 +13,5 @@ def test_t1_shape(tmp_path, monkeypatch):
         assert set(out["summary"][key]) == {"mean", "min", "max"}
     assert out["exact_vs_ode_max_diff"] < 1e-8
     assert json.loads((tmp_path / "data" / "t1.json").read_text())["settings"]["steps"] == 200
-    assert (tmp_path / "figs" / "t1_fit.png").exists() and (tmp_path / "figs" / "t1_loss.png").exists()
+    for name in ("t1_fit.png", "t1_loss.png"):
+        assert (tmp_path / "figs" / name).exists()

@@ -1,0 +1,36 @@
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from pinn import spring
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_spring_json_matches_exact():
+    s = json.loads((ROOT / "site/data/spring.json").read_text())
+    t = spring.grid()
+    assert np.max(np.abs(np.array(s["t"]) - t)) < 1e-6
+    assert np.max(np.abs(np.array(s["x"]) - spring.exact(t))) < 1e-6
+    assert s["default_idx"] == spring.data(t)[1].tolist()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_js():
+    r = subprocess.run(["node", "--test", "tests/"], cwd=ROOT, capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout[-2000:]
+
+
+def test_js_fixture_is_current():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("site_data", ROOT / "scripts/site_data.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    saved = json.loads((ROOT / "tests/fixtures/mlp_adam50.json").read_text())
+    fresh = json.loads(json.dumps(mod.fixture()))
+    assert saved == fresh

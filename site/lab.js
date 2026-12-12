@@ -1,0 +1,165 @@
+import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS } from "./lab-core.js";
+
+const STEPS = 20000; // timing spike: 20,000 steps take ~1.6 s in Node
+const LR = 1e-3;
+const COLORS = { truth: "#a3a29c", net: "#eb6834", dot: "#0b0b0b", shade: "rgba(223,230,236,0.6)",
+  grid: "#e6e5e1", text: "#52514e", ring: "#2a78d6" };
+
+const canvas = document.getElementById("chart");
+const ctx = canvas.getContext("2d");
+const trainBtn = document.getElementById("train");
+const statusEl = document.getElementById("status");
+const resultEl = document.getElementById("result");
+
+const spring = await (await fetch("data/spring.json")).json();
+const { t: grid, x: truth } = spring;
+let pts = [...spring.default_idx];
+let picked = -1;
+let pred = null;
+let seed = 0;
+let worker = null;
+const gate = new RunGate();
+
+const pad = { l: 44, r: 12, t: 12, b: 32 };
+const Y = [-1.1, 1.1];
+const toX = (t) => pad.l + t * (canvas.clientWidth - pad.l - pad.r);
+const toY = (x) => pad.t + ((Y[1] - x) / (Y[1] - Y[0])) * (canvas.clientHeight - pad.t - pad.b);
+const fromX = (px) => (px - pad.l) / (canvas.clientWidth - pad.l - pad.r);
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.font = "12px Instrument Sans, system-ui, sans-serif";
+  if (pts.length) {
+    const x0 = toX(grid[Math.max(...pts)]);
+    ctx.fillStyle = COLORS.shade;
+    ctx.fillRect(x0, pad.t, toX(1) - x0, h - pad.t - pad.b);
+    if (toX(1) - x0 > 70) {
+      ctx.fillStyle = COLORS.text;
+      ctx.textAlign = "center";
+      ctx.fillText("no data here", (x0 + toX(1)) / 2, h - pad.b - 8);
+    }
+  }
+  ctx.strokeStyle = COLORS.grid; ctx.lineWidth = 1; ctx.fillStyle = COLORS.text;
+  for (const v of [-1, -0.5, 0, 0.5, 1]) {
+    ctx.beginPath(); ctx.moveTo(pad.l, toY(v)); ctx.lineTo(w - pad.r, toY(v)); ctx.stroke();
+    ctx.textAlign = "right"; ctx.fillText(v.toFixed(1), pad.l - 6, toY(v) + 4);
+  }
+  ctx.textAlign = "center";
+  for (const v of [0, 0.2, 0.4, 0.6, 0.8, 1]) ctx.fillText(v.toFixed(1), toX(v), h - pad.b + 18);
+  const line = (ys, color, width, dash) => {
+    ctx.beginPath();
+    ys.forEach((y, i) => (i ? ctx.lineTo(toX(grid[i]), toY(y)) : ctx.moveTo(toX(grid[i]), toY(y))));
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash); ctx.lineCap = "round";
+    ctx.stroke(); ctx.setLineDash([]);
+  };
+  line(truth, COLORS.truth, 5, []);
+  if (pred) line(pred.map((v) => Math.max(-5, Math.min(5, v))), COLORS.net, 2, [7, 5]);
+  pts.forEach((i, k) => {
+    ctx.beginPath(); ctx.arc(toX(grid[i]), toY(truth[i]), 5, 0, 2 * Math.PI);
+    ctx.fillStyle = COLORS.dot; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke();
+    if (k === picked) {
+      ctx.beginPath(); ctx.arc(toX(grid[i]), toY(truth[i]), 10, 0, 2 * Math.PI);
+      ctx.strokeStyle = COLORS.ring; ctx.lineWidth = 2; ctx.stroke();
+    }
+  });
+}
+
+function changed(msg) {
+  worker?.terminate(); worker = null; gate.start(); // drop any run still going
+  pred = null;
+  trainBtn.disabled = pts.length === 0;
+  statusEl.textContent = pts.length ? `${pts.length} of ${MAX_POINTS} dots` : "Place at least 1 dot to train.";
+  resultEl.textContent = msg ?? "";
+  draw();
+}
+
+function train() {
+  worker?.terminate();
+  worker = new Worker("worker.js", { type: "module" });
+  const runId = gate.start();
+  const runSeed = seed++;
+  trainBtn.disabled = true;
+  statusEl.textContent = "Training…";
+  resultEl.textContent = "";
+  worker.onmessage = ({ data }) => {
+    if (!gate.accept(data)) return;
+    pred = data.pred;
+    statusEl.textContent = data.done ? `${pts.length} of ${MAX_POINTS} dots` : `Training… step ${data.step.toLocaleString()} of ${data.steps.toLocaleString()}`;
+    if (data.done) {
+      trainBtn.disabled = false;
+      trainBtn.textContent = "Train again (new random start)";
+      const err = noDataError(pred, truth, pts);
+      resultEl.textContent = err === null
+        ? `Trained (start ${runSeed}). Your last dot is at the end, so there is no stretch without data.`
+        : `Trained (start ${runSeed}). Mean error after your last dot: ${err.toFixed(3)}.`;
+    }
+    draw();
+  };
+  worker.postMessage({ runId, grid, ts: pts.map((i) => grid[i]), xs: pts.map((i) => truth[i]),
+    steps: STEPS, seed: runSeed, lr: LR });
+}
+
+// Pointer: tap near a dot picks and drags it; tap elsewhere adds a dot at that time.
+let dragging = false;
+canvas.addEventListener("pointerdown", (e) => {
+  const r = canvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+  const hit = pts.findIndex((i) => Math.hypot(toX(grid[i]) - px, toY(truth[i]) - py) < 16);
+  if (hit >= 0) {
+    picked = hit; dragging = true; canvas.setPointerCapture(e.pointerId); draw(); return;
+  }
+  if (pts.length >= MAX_POINTS) { statusEl.textContent = `${MAX_POINTS} dots is the most. Drag one, or remove one first.`; return; }
+  const i = nearestIndex(grid, fromX(px));
+  pts = addPoint(pts, i); picked = pts.indexOf(i);
+  changed();
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (!dragging || picked < 0) return;
+  const r = canvas.getBoundingClientRect();
+  const target = nearestIndex(grid, fromX(e.clientX - r.left));
+  if (target === pts[picked]) return;
+  ({ pts, k: picked } = movePoint(pts, picked, target - pts[picked], grid.length));
+  changed();
+});
+const endDrag = () => { dragging = false; };
+canvas.addEventListener("pointerup", endDrag);
+canvas.addEventListener("pointercancel", endDrag);
+
+canvas.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    if (!pts.length) return;
+    picked = (Math.max(picked, 0) + (e.key === "ArrowDown" ? 1 : pts.length - 1)) % pts.length;
+    resultEl.textContent = `Dot ${picked + 1} of ${pts.length} picked, at time ${grid[pts[picked]].toFixed(3)}.`;
+    draw();
+  } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && picked >= 0) {
+    const by = (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 10 : 1);
+    ({ pts, k: picked } = movePoint(pts, picked, by, grid.length));
+    changed(`Dot ${picked + 1} at time ${grid[pts[picked]].toFixed(3)}.`);
+  } else if ((e.key === "Delete" || e.key === "Backspace") && picked >= 0) {
+    pts = pts.filter((_, k) => k !== picked);
+    picked = Math.min(picked, pts.length - 1);
+    changed(`Dot removed. ${pts.length} left.`);
+  } else if (e.key === "a" || e.key === "A") {
+    if (pts.length >= MAX_POINTS) { resultEl.textContent = `${MAX_POINTS} dots is the most.`; return; }
+    const edges = [-1, ...pts, grid.length];
+    let best = 0;
+    for (let k = 1; k < edges.length; k++) if (edges[k] - edges[k - 1] > edges[best + 1] - edges[best]) best = k - 1;
+    const i = Math.floor((edges[best] + edges[best + 1]) / 2);
+    pts = addPoint(pts, Math.max(0, i)); picked = pts.indexOf(Math.max(0, i));
+    changed(`Dot added at time ${grid[pts[picked]].toFixed(3)}.`);
+  } else return;
+  e.preventDefault();
+});
+
+trainBtn.addEventListener("click", train);
+document.getElementById("reset").addEventListener("click", () => {
+  pts = [...spring.default_idx]; picked = -1; changed("Back to the 10 early dots.");
+});
+new ResizeObserver(draw).observe(canvas);
+changed();
