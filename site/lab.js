@@ -11,7 +11,15 @@ const trainBtn = document.getElementById("train");
 const statusEl = document.getElementById("status");
 const resultEl = document.getElementById("result");
 
-const spring = await (await fetch("data/spring.json")).json();
+let spring;
+try {
+  const res = await fetch("data/spring.json");
+  if (!res.ok) throw new Error(res.status);
+  spring = await res.json();
+} catch {
+  statusEl.textContent = "Could not load the spring data. Reload the page to try again.";
+  throw new Error("spring.json failed to load");
+}
 const { t: grid, x: truth } = spring;
 let pts = [...spring.default_idx];
 let picked = -1;
@@ -166,4 +174,5 @@ document.getElementById("reset").addEventListener("click", () => {
   pts = [...spring.default_idx]; picked = -1; changed("Back to the 10 early dots.");
 });
 new ResizeObserver(draw).observe(canvas);
-changed();
+document.getElementById("reset").disabled = false;
+changed(); // enables Train once there are dots
