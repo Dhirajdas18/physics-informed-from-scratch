@@ -15,7 +15,9 @@ where there is no data.
 the physics-informed one by 0.0070, 78 times less, on all 5 seeds. Make the spring twice as stiff
 and the physics-informed network gives up: it outputs a flat line, on every seed. Three published
 fixes, each with its paper's settings, rescue none of the failing cases and break the case that
-worked.
+worked. Told nothing about the spring's constants, it learns them less precisely than an
+ordinary curve fit, except when the measurements are too sparse for the fit to find the right
+frequency.
 
 ## Features
 
@@ -23,7 +25,7 @@ worked.
 - [x] Physics in the loss: the network's first and second derivatives with respect to time, worked out by hand through every tanh layer, and the gradient of the equation's error; same as PyTorch autograd to 1e-15
 - [x] Where it breaks: a stiffer spring, a longer time span, the weight of the physics term and the number of points where it is checked, against a failure rule fixed in advance
 - [x] Published fixes: Fourier features, loss balancing by learning-rate annealing, causal training, each with its paper's settings, on the failing cases
-- [ ] Learning unknown constants from noisy measurements, against an ordinary curve fit
+- [x] Learning unknown constants from noisy measurements, against a closed-form curve fit and an ODE-solver fit, from the same 5 starting guesses
 - [ ] A PDE, Burgers' equation, against a finite-difference solver
 - [ ] When it is worth it: every method side by side, with accuracy and time
 
@@ -239,6 +241,73 @@ These two checks are only reported; the scored results above stay as declared:
 checked against NumPy, and watch them fail on the post's spring too. Fourier features are left
 out: each training step took 3 times as long in the Python version.
 
+### Learning the spring's constants: a curve fit is better, except when the data are sparse
+
+Now nobody is told d or ω0. The physics-informed network carries them as two extra trained
+numbers ($d = e^a$, $\omega_0 = e^b$, so both stay positive) and learns them with its weights,
+from the same loss. It competes with two classical fits that also need no starting position or
+speed:
+
+- **Closed-form fit:** $x = A e^{-dt}\cos(\omega_d t + \varphi)$, 4 unknowns, SciPy's
+  `least_squares`; then $\omega_0 = \sqrt{\omega_d^2 + d^2}$.
+- **ODE-solver fit:** integrate the spring's equation with `solve_ivp` inside `least_squares`,
+  unknowns $(x_0, v_0, d, \omega_0)$. It needs no closed form either, which matters for the
+  question of when a PINN is the right tool.
+
+All three get the same measurements (10 or 30, spread over the post's first 36% or over all of
+[0, 1], with Gaussian noise σ = 0, 0.01 or 0.05) and the same 5 starting guesses for (d, ω0):
+(1, 10), (1, 30), (4, 10), (4, 30), (3, 15). A run **succeeds** if both constants end within 5%
+of the truth (d = 2, ω0 = 20). Each cell is 25 runs: 5 seeds (network start and noise) × 5 starts.
+
+![Share of runs within 5% on both constants](docs/t5_success.png)
+
+| Measurements | noise σ | physics-informed | closed-form fit | ODE-solver fit |
+|---|---|---|---|---|
+| 10 in the first 36% (the post's) | 0 | 0.36 | 1.00 | 1.00 |
+| | 0.01 | 0.28 | 1.00 | 1.00 |
+| | 0.05 | 0.12 | 0.80 | 0.80 |
+| 30 in the first 36% | 0 | 0.40 | 1.00 | 1.00 |
+| | 0.01 | 0.40 | 1.00 | 1.00 |
+| | 0.05 | 0.08 | 0.40 | 0.40 |
+| 10 over [0, 1] | 0 | **0.72** | 0.60 | 0.60 |
+| | 0.01 | 0.64 | 0.60 | **0.72** |
+| | 0.05 | **0.40** | 0.12 | 0.12 |
+| 30 over [0, 1] | 0 | 0.72 | 1.00 | 1.00 |
+| | 0.01 | 0.76 | 1.00 | 1.00 |
+| | 0.05 | 0.68 | 1.00 | 1.00 |
+
+- **Where the data cover enough swings, the fits win easily.** On clean data both fits find d and
+  ω0 to about 10⁻⁹ from every start, in under 0.1 s (median 0.0008 s closed-form, 0.07 s
+  ODE-solver). The network takes 5.8 s and, on the post's 10 clean points, ends with d between
+  2.02 and 3.33: above the truth in all 25 runs. Its median errors there are 0.145 on d and 0.094
+  on ω0.
+- **The network's d is still settling after 20,000 steps.** ω0 locks on early from every start
+  (below, seed 0 with σ = 0.01); d drifts down towards 2 for the whole run. The two starts at
+  ω0 = 30 first overshoot d to about 70.
+
+![Seed 0: learned d and ω0 over training from each start](docs/t5_paths.png)
+
+- **With 10 measurements over [0, 1] the fits fall into a false frequency.** The points are 1/9
+  apart, so a swing at $2\pi \cdot 9 - 19.9 = 36.65$ rad/s passes through the same 10 points as the
+  true 19.9. On clean data the closed-form fit lands on ω0 = 36.7 from both starts at ω0 = 30, on
+  every seed, and the ODE-solver fit does the same from (4, 10) and (4, 30): 10 of 25 runs each. The network's ω0 ends between 19.5
+  and 20.0 on average from every start, never near 36.7. With noise σ = 0.05 it succeeds in 40% of
+  runs against 12% for either fit.
+- **The 30 physics points are what keep it off the false frequency.** Same sparse case, no noise,
+  but only 10 physics points (as sparse as the data): 0 of 25 runs succeed, and ω0 ends anywhere
+  from 8.6 to 20.2. With the default 30 it was 18 of 25. This check is only reported.
+- **More noisy points can hurt the fits in a short window.** At σ = 0.05, 30 points in the first
+  36% succeed less often than 10 (0.40 against 0.80), for both fits.
+
+So for this spring, where the closed form is known and the measurements cover the motion, use the
+curve fit: it is more accurate, and the ODE-solver version needs no closed form. The network earns
+its place when the measurements are too sparse to pin down the frequency and the equation, checked
+at many more times than there are measurements, fills the gaps.
+
+**In the lab** you can choose "learned from your dots": the physics-informed network starts from
+d = 3, ω0 = 15 and the readout shows what it learned. On the 10 default dots, seed 0 gives
+d = 2.16 and ω0 = 19.86.
+
 ### The NumPy network and PyTorch agree
 
 - **Data loss:** the forward pass, backpropagation and Adam by hand (`pinn/numpy_mlp.py`) match
@@ -252,6 +321,9 @@ out: each training step took 3 times as long in the Python version.
   M-series Mac.
 - **Fixes:** the annealing weight and the causally weighted physics gradients by hand match
   PyTorch; `site/mlp.js` runs both fixes for 50 Adam steps within 1e-10 of NumPy.
+- **Learned constants:** the gradients with respect to log d and log ω0 by hand match autograd to
+  a relative 1e-12; 50 Adam steps of the net and both constants match a float64 PyTorch loop to
+  1e-10, and `site/mlp.js` matches NumPy to 1e-10.
 - **Reproducible:** retraining the 5 physics-informed networks from scratch gives the same numbers
   to the last digit.
 
@@ -264,6 +336,7 @@ uv run pinn report 1      # 5 data-only networks if not cached (about 2 s each),
 uv run pinn report 2      # 5 physics-informed networks if not cached (about 6 s each)
 uv run pinn report 3      # 85 more networks (17 settings × 5 seeds) if not cached, about 10 minutes
 uv run pinn report 4      # 200 more networks if not cached, about 1.5 hours
+uv run pinn report 5      # 325 networks learning d and ω0 if not cached, about 35 minutes
 ```
 
 ```python
@@ -283,6 +356,7 @@ report.errors(x_hat, spring.exact(t), mask)         # mean |error|, max |error|,
 | `pinn/spring.py` | The spring: exact solution, evaluation grid, the 10 measurement times |
 | `pinn/models.py` | The network in PyTorch (1 → 32 → 32 → 32 → 1, tanh), and the same behind 256 Fourier features |
 | `pinn/numpy_mlp.py` | The same network by hand in NumPy: forward pass, x′ and x″ with respect to t, backpropagation of the data and physics losses, PyTorch's Adam step |
+| `pinn/fits.py` | The classical baselines for learning d and ω0: closed-form and ODE-solver least squares |
 | `pinn/train.py` | Full-batch Adam on CPU, data-only or physics-informed; weights cached per settings and seed in `runs/` |
 | `pinn/report.py`, `pinn/cli.py` | `pinn report <topic>`: charts and the numbers behind them in `docs/` |
 | `site/mlp.js`, `site/worker.js` | Both losses and their gradients in JavaScript, training in a Web Worker for the live lab, tested against NumPy through Node |

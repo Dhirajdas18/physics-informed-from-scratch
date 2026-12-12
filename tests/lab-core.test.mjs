@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS, hitPoint, DragTracker, compareText, exactSpring, physCount, relL2NoData, failNote } from "../site/lab-core.js";
+import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS, hitPoint, DragTracker, compareText, exactSpring, physCount, relL2NoData, failNote, learnedText } from "../site/lab-core.js";
 
 const grid = Array.from({ length: 11 }, (_, i) => i / 10);
 
@@ -88,4 +88,12 @@ test("rel_l2_and_fail_note", () => {
   assert.match(failNote(1.0), /fails/);
   assert.match(failNote(1.0), /1\.00/);
   assert.equal(failNote(0.05), "");
+});
+
+test("learned_text_shows_values_or_nothing", () => {
+  assert.equal(learnedText(null, 2, 20, { d0: 3, w00: 15 }), "");
+  const t = learnedText({ d: 2.1612, w0: 19.857 }, 2, 20, { d0: 3, w00: 15 });
+  assert.match(t, /d = 2\.16 \(true 2\)/);
+  assert.match(t, /ω0 = 19\.86 \(true 20\)/);
+  assert.match(t, /d = 3, ω0 = 15/);
 });

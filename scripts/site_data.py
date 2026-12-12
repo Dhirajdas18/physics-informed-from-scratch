@@ -73,6 +73,19 @@ def fix_fixture(steps: int = 50) -> dict:
     return out
 
 
+def inverse_fixture(steps: int = 50) -> dict:
+    """Seed-0 init, then `steps` NumPy steps learning d and w0 from (3, 15) on noisy post data."""
+    torch.manual_seed(0)
+    init = numpy_mlp.params_from_torch(models.mlp().double())
+    t, y = spring.inverse_data(10, "post", 0.01, seed=0)
+    tp = np.linspace(0, 1, 30)[:, None]
+    params, d, w0 = numpy_mlp.inverse_fit(init, t[:, None], y[:, None], tp, 3.0, 15.0, 1e-4, 1e-3,
+                                          steps)
+    return {"t": t.tolist(), "x": y.tolist(), "t_phys": tp[:, 0].tolist(), "steps": steps,
+            "d0": 3.0, "w00": 15.0, "lam": 1e-4, "init": _as_list(init),
+            "final": _as_list(params), "d": d, "w0": w0}
+
+
 def _as_list(ps):
     return [{"W": W.tolist(), "b": b.tolist()} for W, b in ps]
 
@@ -82,4 +95,5 @@ if __name__ == "__main__":
     (root / "tests/fixtures/mlp_adam50.json").write_text(json.dumps(fixture()) + "\n")
     (root / "tests/fixtures/pinn_adam50.json").write_text(json.dumps(pinn_fixture()) + "\n")
     (root / "tests/fixtures/fix_adam50.json").write_text(json.dumps(fix_fixture()) + "\n")
-    print("wrote site/data/spring.json and tests/fixtures/{mlp,pinn}_adam50.json")
+    (root / "tests/fixtures/inverse_adam50.json").write_text(json.dumps(inverse_fixture()) + "\n")
+    print("wrote site/data/spring.json and tests/fixtures/{mlp,pinn,fix,inverse}_adam50.json")

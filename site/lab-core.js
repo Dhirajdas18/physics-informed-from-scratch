@@ -99,3 +99,11 @@ export function failNote(rel) {
     ? ` But its error is ${rel.toFixed(2)} times the size of the motion there, so it fails by this project's rule (above ${FAIL_REL_L2}).`
     : "";
 }
+
+// Readout line for the learned spring constants (topic 5); "" when they were given, not learned.
+export function learnedText(c, trueD, trueW0, start) {
+  return c
+    ? ` Learned from your dots: d = ${c.d.toFixed(2)} (true ${trueD}), ω0 = ${c.w0.toFixed(2)} (true ${trueW0}),`
+      + ` starting from d = ${start.d0}, ω0 = ${start.w00}.`
+    : "";
+}

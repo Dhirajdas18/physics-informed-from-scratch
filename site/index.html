@@ -54,6 +54,11 @@
         <label><input type="radio" name="lam" value="0.001"> 0.001</label>
       </fieldset>
       <fieldset>
+        <legend>Spring constants d and ω0</legend>
+        <label><input type="radio" name="consts" value="given" checked> given to the net</label>
+        <label><input type="radio" name="consts" value="learn"> learned from your dots</label>
+      </fieldset>
+      <fieldset>
         <legend>Fix for the physics-informed net</legend>
         <label><input type="radio" name="fix" value="none" checked> none</label>
         <label><input type="radio" name="fix" value="anneal"> loss balancing</label>
@@ -73,7 +78,8 @@
       Loss balancing sets the weight between the dots and the equation by itself every 10 steps
       (the λ choice is then unused); causal training makes the net get early times right before
       later ones, and may stop before 20,000 steps. With their papers' settings both fail, even
-      on the soft spring. Fourier features, the third fix in the
+      on the soft spring. With "learned from your dots" the net is not told d or ω0: it starts from d = 3, ω0 = 15
+      and learns both along with its weights; the readout shows what it found. Fourier features, the third fix in the
       write-up, are left out here: with 256 frequencies each training step took 3 times as long in the Python
       version.</p>
   </main>

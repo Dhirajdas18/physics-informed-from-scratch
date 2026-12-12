@@ -20,14 +20,17 @@ PINN_EXTRA = {"lam": 1e-4, "n_phys": 30, "T": 1.0, "loss": "data mse + lam * mea
 FIXES = {"fourier": {"sigma": 10.0, "m": 256},
          "anneal": {"alpha": 0.9, "every": 10},
          "causal": {"eps": [1e-2, 1e-1, 1.0, 10.0, 100.0], "delta": 0.99}}
-KINDS = ("data", "pinn")
+# Topic 5: d and w0 unknown (d, w0 above stay the truth that makes the data), learned from d0, w00.
+INVERSE_EXTRA = {"n_data": 10, "span": "post", "noise": 0.0, "d0": 3.0, "w00": 15.0}
+KINDS = ("data", "pinn", "inverse")
 LOG_EVERY = 100
 
 
 def settings(kind: str, **overrides) -> dict:
     if kind not in KINDS:
         raise ValueError(f"unknown kind {kind!r}")
-    base = {**DEFAULTS, **(PINN_EXTRA if kind == "pinn" else {})}
+    base = {**DEFAULTS, **(PINN_EXTRA if kind != "data" else {}),
+            **(INVERSE_EXTRA if kind == "inverse" else {})}
     fix = overrides.pop("fix", None)
     if fix is not None:
         if kind != "pinn" or fix not in FIXES:
@@ -49,9 +52,12 @@ def run_key(s: dict) -> str:
     return hashlib.sha256(json.dumps(s, sort_keys=True).encode()).hexdigest()[:8]
 
 
-def _data(s: dict) -> tuple[torch.Tensor, torch.Tensor]:
-    t_data, _ = spring.data(spring.grid())
-    x = spring.exact(t_data, s["d"], s["w0"])
+def _data(s: dict, seed: int) -> tuple[torch.Tensor, torch.Tensor]:
+    if s["kind"] == "inverse":  # noise drawn with the training seed; the truth is spring.D, W0
+        t_data, x = spring.inverse_data(s["n_data"], s["span"], s["noise"], seed)
+    else:
+        t_data, _ = spring.data(spring.grid())
+        x = spring.exact(t_data, s["d"], s["w0"])
     return (torch.tensor(t_data[:, None], dtype=torch.float32),
             torch.tensor(x[:, None], dtype=torch.float32))
 
@@ -100,11 +106,14 @@ def train(s: dict, seed: int) -> dict:
     torch.set_num_threads(4)
     torch.manual_seed(seed)
     net = build_net(s)
-    t, x = _data(s)
+    t, x = _data(s, seed)
     fix = s.get("fix")
-    if s["kind"] == "pinn":
+    if s["kind"] != "data":
         tp = physics_points(s).requires_grad_(True)
-    opt = torch.optim.Adam(net.parameters(), lr=s["lr"])
+    consts = []  # log d, log w0 when they are learned
+    if s["kind"] == "inverse":
+        consts = [torch.nn.Parameter(torch.tensor(float(np.log(v)))) for v in (s["d0"], s["w00"])]
+    opt = torch.optim.Adam([*net.parameters(), *consts], lr=s["lr"])
     params = list(net.parameters())
     lam_d, stage, stage_steps = 1.0, 0, 0  # annealing weight; causal epsilon stage
     per_stage = s["steps"] // len(s["eps"]) if fix == "causal" else 0
@@ -116,7 +125,8 @@ def train(s: dict, seed: int) -> dict:
             parts, w = (), None
         else:
             data = ((net(t) - x) ** 2).mean()
-            r2 = residual(net, tp, s["d"], s["w0"])[:, 0] ** 2
+            d, w0 = (consts[0].exp(), consts[1].exp()) if consts else (s["d"], s["w0"])
+            r2 = residual(net, tp, d, w0)[:, 0] ** 2
             rs = r2 / s["w0"] ** 4 if s.get("scaled") else r2
             if fix == "anneal":
                 phys = rs.mean()
@@ -134,7 +144,7 @@ def train(s: dict, seed: int) -> dict:
             else:
                 phys = r2.mean()
                 loss = data + s["lam"] * phys
-                parts = (data, s["lam"] * phys)
+                parts = (data, s["lam"] * phys, *(c.exp() for c in consts))
         done = step == s["steps"] or (fix == "causal" and stage == len(s["eps"]))
         if step % LOG_EVERY == 0 or done:
             curve.append((step, loss.item(), *(p.item() for p in parts)))
@@ -150,7 +160,8 @@ def train(s: dict, seed: int) -> dict:
                 stage, stage_steps = stage + 1, 0
     return {"net": net.eval(), "loss_curve": curve, "seconds": time.perf_counter() - start,
             "steps_done": step,
-            "eps_reached": s["eps"][min(stage, len(s["eps"]) - 1)] if fix == "causal" else None}
+            "eps_reached": s["eps"][min(stage, len(s["eps"]) - 1)] if fix == "causal" else None,
+            "consts": tuple(c.exp().item() for c in consts) or None}
 
 
 def get(kind: str, seed: int, **overrides) -> dict:
@@ -163,13 +174,14 @@ def get(kind: str, seed: int, **overrides) -> dict:
         net.load_state_dict(saved["state"])
         return {"net": net.eval(), "loss_curve": [tuple(p) for p in saved["loss_curve"]],
                 "seconds": saved["seconds"], "steps_done": saved.get("steps_done", s["steps"]),
-                "eps_reached": saved.get("eps_reached")}
+                "eps_reached": saved.get("eps_reached"),
+                "consts": tuple(saved["consts"]) if saved.get("consts") else None}
     out = train(s, seed)
     RUNS.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     torch.save({"state": out["net"].state_dict(), "loss_curve": out["loss_curve"],
                 "seconds": out["seconds"], "steps_done": out["steps_done"],
-                "eps_reached": out["eps_reached"]}, tmp)
+                "eps_reached": out["eps_reached"], "consts": out["consts"]}, tmp)
     tmp.replace(path)
     return out
 

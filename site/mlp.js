@@ -245,3 +245,40 @@ export function makeTrainer(params, ts, xs, tsPhys, s) {
     },
   };
 }
+
+// Topic 5: gradient of mean r^2 w.r.t. a = log d and b = log w0 (port of numpy_mlp.constant_grads).
+export function constantGrads(params, ts, d, w0) {
+  let ga = 0, gb = 0;
+  for (const t of ts) {
+    const { x, x1, x2 } = runDerivs(params, t);
+    const r = x2 + 2 * d * x1 + w0 * w0 * x;
+    ga += 4 * d * r * x1;
+    gb += 4 * w0 * w0 * r * x;
+  }
+  return [ga / ts.length, gb / ts.length];
+}
+
+// d and w0 unknown: Adam on the net and on (log d, log w0), kept as one extra 1x1 "layer" so the
+// same adamStep updates them in the same order as numpy_mlp.inverse_fit.
+export function makeInverseTrainer(params, ts, xs, tsPhys, s) {
+  let p = params, state = null, steps = 0;
+  let k = { in: 1, out: 1, W: Float64Array.of(Math.log(s.d0)), b: Float64Array.of(Math.log(s.w00)) };
+  const info = { steps: 0, d: s.d0, w0: s.w00 };
+  return {
+    step() {
+      const d = Math.exp(k.W[0]), w0 = Math.exp(k.b[0]);
+      const { grads: g } = pinnGrads(p, ts, xs, tsPhys, d, w0, s.lam);
+      const [ga, gb] = constantGrads(p, tsPhys, d, w0);
+      const gk = { W: Float64Array.of(s.lam * ga), b: Float64Array.of(s.lam * gb) };
+      const out = adamStep([...p, k], [...g, gk], state, s.lr);
+      state = out.state;
+      p = out.params.slice(0, -1);
+      k = out.params.at(-1);
+      steps += 1;
+      Object.assign(info, { steps, d: Math.exp(k.W[0]), w0: Math.exp(k.b[0]) });
+    },
+    done: () => steps >= s.steps,
+    get params() { return p; },
+    info,
+  };
+}

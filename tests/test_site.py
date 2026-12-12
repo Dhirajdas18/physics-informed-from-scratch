@@ -74,3 +74,18 @@ def test_js_fix_fixture_is_current():
         for a, b in zip(saved[fix]["final"], fresh[fix]["final"], strict=True):
             for part in ("W", "b"):
                 assert np.allclose(a[part], np.asarray(b[part]), rtol=1e-9, atol=1e-12)
+
+
+def test_js_inverse_fixture_is_current():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("site_data", ROOT / "scripts/site_data.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    saved = json.loads((ROOT / "tests/fixtures/inverse_adam50.json").read_text())
+    fresh = mod.inverse_fixture()
+    assert saved["x"] == pytest.approx(fresh["x"], abs=1e-15)
+    assert (saved["d"], saved["w0"]) == pytest.approx((fresh["d"], fresh["w0"]), rel=1e-10)
+    for a, b in zip(saved["final"], fresh["final"], strict=True):
+        for part in ("W", "b"):
+            assert np.allclose(a[part], np.asarray(b[part]), rtol=0, atol=1e-12)

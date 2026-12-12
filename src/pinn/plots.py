@@ -239,3 +239,54 @@ def sigma_sweep(cases_: list, declared: float, fail: float, path: Path) -> None:
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
+
+
+INVERSE_STYLE = {"pinn": ("physics-informed net", SERIES[0]),
+                 "closed_form": ("closed-form fit", SERIES[1]),
+                 "ode": ("ODE-solver fit", SERIES[2])}
+SPAN_NAME = {"post": "first 36%", "full": "[0, 1]"}
+
+
+def inverse_success(cells: list, noises, layouts, methods, path: Path) -> None:
+    """Share of runs (5 seeds x 5 starts) within 5% on both constants, one panel per noise."""
+    style()
+    fig, axes = plt.subplots(1, len(noises), figsize=(11, 3.8), sharey=True)
+    k, width = len(methods), 0.8 / len(methods)
+    for ax, noise in zip(axes, noises, strict=True):
+        for j, m in enumerate(methods):
+            vals = [next(c for c in cells if (c["n_data"], c["span"], c["noise"]) == (n, s, noise))
+                    ["methods"][m]["summary"]["success_share"] for n, s in layouts]
+            x = np.arange(len(layouts)) + (j - (k - 1) / 2) * width
+            ax.bar(x, vals, width * 0.9, color=INVERSE_STYLE[m][1], label=INVERSE_STYLE[m][0])
+        ax.set_xticks(range(len(layouts)), [f"{n} on\n{SPAN_NAME[s]}" for n, s in layouts],
+                      fontsize=8.5)
+        ax.set_title(f"noise σ = {noise:g}", fontsize=11)
+        ax.set_ylim(0, 1.05)
+    axes[0].set_ylabel("share of runs within 5%")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", ncol=k, frameon=False)
+    fig.tight_layout(rect=(0, 0, 1, 0.9))
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def inverse_paths(paths: list, d: float, w0: float, path: Path) -> None:
+    """Seed 0: the learned d and w0 over training from each of the 5 starts."""
+    style()
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.6))
+    for i, p in enumerate(paths):
+        label = f"start ({p['start'][0]:g}, {p['start'][1]:g})"
+        axes[0].plot(p["steps"], p["d"], color=SERIES[i], lw=1.6, label=label)
+        axes[1].plot(p["steps"], p["w0"], color=SERIES[i], lw=1.6)
+    ticks = {"d": [1, 2, 5, 10, 20, 50], "ω0": [8, 10, 15, 20, 30]}
+    for ax, truth, name in ((axes[0], d, "d"), (axes[1], w0, "ω0")):
+        ax.axhline(truth, color=TEXT_2, ls=":", lw=1.2)
+        ax.set(xlabel="training step", ylabel=f"learned {name}", yscale="log")
+        ax.set_yticks(ticks[name], [f"{v:g}" for v in ticks[name]])
+        ax.minorticks_off()
+        ax.set_xticks(range(0, 20001, 5000), [f"{v:,}" for v in range(0, 20001, 5000)])
+        ax.set_title(f"{name} (true {truth:g}, dotted)", fontsize=11)
+    axes[0].legend(frameon=False, fontsize=8)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)

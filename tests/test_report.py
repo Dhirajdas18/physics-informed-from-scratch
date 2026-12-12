@@ -1,5 +1,7 @@
 import json
 
+import numpy as np
+
 from pinn import report, train
 
 
@@ -142,4 +144,34 @@ def test_t4_shape(tmp_path, monkeypatch):
         assert [r["sigma"] for r in c["sigma_sweep"]] == [1.0, 10.0]
     assert out["declared"]["fourier"]["sigma"] == 10.0
     for name in ("t4_results.png", "t4_sigma.png", "t4_fits.png"):
+        assert (tmp_path / "figs" / name).exists()
+
+
+def test_inverse_row_success_rule():
+    assert report._inverse_row(2.09, 20.99, 0.0)["ok"]  # just inside 5% on both
+    assert not report._inverse_row(2.11, 20.0, 0.0)["ok"]
+    assert not report._inverse_row(2.0, 18.9, 0.0)["ok"]
+
+
+def test_t5_shape(tmp_path, monkeypatch):
+    monkeypatch.setattr(train, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(report, "DATA", tmp_path / "data")
+    monkeypatch.setattr(report, "FIGS", tmp_path / "figs")
+    monkeypatch.setattr(report, "SEEDS", range(1))
+    monkeypatch.setattr(report, "LAYOUTS", ((10, "post"),))
+    monkeypatch.setattr(report, "NOISES", (0.0, 0.01))
+    monkeypatch.setattr(report, "STARTS", ((3.0, 15.0), (1.0, 30.0)))
+    out = report.t5(steps=30)
+    assert len(out["cells"]) == 2
+    for c in out["cells"]:
+        assert set(c["methods"]) == {"pinn", "closed_form", "ode"}
+        for m in c["methods"].values():
+            assert m["summary"]["runs"] == 2
+            assert m["summary"]["success_share"] == np.mean([r["ok"] for r in m["runs"]])
+    # clean data, ODE fit from a near start finds the truth
+    assert out["cells"][0]["methods"]["ode"]["runs"][0]["ok"]
+    assert len(out["pinn_paths_seed0_10_post_noise0.01"]) == 2
+    assert out["check_10_full_noise0_n_phys10"]["summary"]["runs"] == 2
+    json.loads((tmp_path / "data" / "t5.json").read_text())
+    for name in ("t5_success.png", "t5_paths.png"):
         assert (tmp_path / "figs" / name).exists()

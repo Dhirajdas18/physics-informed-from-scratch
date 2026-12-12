@@ -315,3 +315,70 @@ def t4(**overrides) -> dict:
     plots.cases(fits, FIGS / "t4_fits.png",
                 f"Each method on ω0 = {w0:g}, T = {T:g}: guess (blue) vs truth (grey), seed 0")
     return _save("t4", out)
+
+
+LAYOUTS = ((10, "post"), (30, "post"), (10, "full"), (30, "full"))
+NOISES = (0.0, 0.01, 0.05)
+STARTS = ((1.0, 10.0), (1.0, 30.0), (4.0, 10.0), (4.0, 30.0), (3.0, 15.0))
+INVERSE_METHODS = ("pinn", "closed_form", "ode")
+WITHIN = 0.05  # success: both constants within 5% of the truth
+
+
+def _inverse_row(d_hat: float, w_hat: float, seconds: float) -> dict:
+    err_d, err_w = abs(d_hat - spring.D), abs(w_hat - spring.W0)
+    return {"d": d_hat, "w0": w_hat, "err_d": err_d, "err_w0": err_w, "seconds": seconds,
+            "ok": bool(err_d <= WITHIN * spring.D and err_w <= WITHIN * spring.W0)}
+
+
+def _inverse_summary(rows: list[dict]) -> dict:
+    out = {"success_share": float(np.mean([r["ok"] for r in rows])), "runs": len(rows)}
+    for k in ("err_d", "err_w0", "seconds"):
+        v = [r[k] for r in rows]
+        out[k] = {"median": float(np.median(v)), "min": float(np.min(v)), "max": float(np.max(v))}
+    return out
+
+
+def t5(**overrides) -> dict:
+    """d and w0 unknown: PINN vs closed-form fit vs ODE fit, same data, same 5 starts, 5 seeds."""
+    from pinn import fits
+
+    FIGS.mkdir(parents=True, exist_ok=True)
+    cells, paths = [], None
+    for n, span in LAYOUTS:
+        for noise in NOISES:
+            rows = {m: [] for m in INVERSE_METHODS}
+            for seed in SEEDS:
+                t, y = spring.inverse_data(n, span, noise, seed)
+                for d0, w00 in STARTS:
+                    run = train.get("inverse", seed, n_data=n, span=span, noise=noise,
+                                    d0=d0, w00=w00, **overrides)
+                    rows["pinn"].append({"seed": seed, "start": [d0, w00],
+                                         **_inverse_row(*run["consts"], run["seconds"])})
+                    for m in ("closed_form", "ode"):
+                        f = getattr(fits, m)(t, y, d0, w00)
+                        rows[m].append({"seed": seed, "start": [d0, w00],
+                                        **_inverse_row(f["d"], f["w0"], f["seconds"])})
+                    if (n, span, noise, seed) == (10, "post", 0.01, 0):
+                        paths = paths or []
+                        paths.append({"start": [d0, w00],
+                                      "steps": [c[0] for c in run["loss_curve"]],
+                                      "d": [c[-2] for c in run["loss_curve"]],
+                                      "w0": [c[-1] for c in run["loss_curve"]]})
+            cells.append({"n_data": n, "span": span, "noise": noise,
+                          "methods": {m: {"summary": _inverse_summary(r), "runs": r}
+                                      for m, r in rows.items()}})
+    # Mechanism check (reported only): same sparse layout, physics points as sparse as the data.
+    check = []
+    for seed in SEEDS:
+        for d0, w00 in STARTS:
+            run = train.get("inverse", seed, n_data=10, span="full", noise=0.0, d0=d0, w00=w00,
+                            **{"n_phys": 10, **overrides})
+            check.append({"seed": seed, "start": [d0, w00],
+                          **_inverse_row(*run["consts"], run["seconds"])})
+    out = {"settings": train.settings("inverse", **overrides), "starts": STARTS,
+           "check_10_full_noise0_n_phys10": {"summary": _inverse_summary(check), "runs": check},
+           "success_rule": "both |d - 2| and |w0 - 20| within 5% of the truth",
+           "cells": cells, "pinn_paths_seed0_10_post_noise0.01": paths}
+    plots.inverse_success(cells, NOISES, LAYOUTS, INVERSE_METHODS, FIGS / "t5_success.png")
+    plots.inverse_paths(paths, spring.D, spring.W0, FIGS / "t5_paths.png")
+    return _save("t5", out)

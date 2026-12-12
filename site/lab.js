@@ -1,4 +1,4 @@
-import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS, hitPoint, DragTracker, compareText, exactSpring, physCount, relL2NoData, failNote } from "./lab-core.js";
+import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS, hitPoint, DragTracker, compareText, exactSpring, physCount, relL2NoData, failNote, learnedText } from "./lab-core.js";
 
 // timing spike (Node, this Mac): 20,000 steps take ~1.6 s data-only and ~7.4 s physics-informed
 const STEPS = 20000;
@@ -26,6 +26,8 @@ const grid = spring.t;
 let w0 = Number(document.querySelector('input[name="w0"]:checked')?.value ?? spring.w0);
 let lam = Number(document.querySelector('input[name="lam"]:checked')?.value ?? 1e-4);
 let fix = document.querySelector('input[name="fix"]:checked')?.value ?? "none";
+let learn = document.querySelector('input[name="consts"]:checked')?.value === "learn";
+const LEARN_START = { d0: 3, w00: 15 }; // README topic 5: one of the five declared starts
 // Settings from the papers (README, topic 4): annealing alpha 0.9 every 10 steps; causal epsilon
 // schedule 1e-2 to 1e2, next one when the smallest weight passes 0.99.
 const FIX_SETTINGS = { anneal: { alpha: 0.9, every: 10 }, causal: { eps: [1e-2, 1e-1, 1, 10, 100], delta: 0.99 } };
@@ -140,13 +142,16 @@ function train() {
         const errData = noDataError(preds.data.pred, truth, pts);
         resultEl.textContent = errData === null
           ? `Trained (start ${runSeed}). Your last dot is at the end, so there is no stretch without data.`
+            + learnedText(preds.pinn.consts, spring.d, w0, LEARN_START)
           : `Trained (start ${runSeed}). ${compareText(errData, noDataError(preds.pinn.pred, truth, pts))}`
-            + failNote(relL2NoData(preds.pinn.pred, truth, pts));
+            + failNote(relL2NoData(preds.pinn.pred, truth, pts))
+            + learnedText(preds.pinn.consts, spring.d, w0, LEARN_START);
       }
       draw();
     };
     w.postMessage({ runId, kind, grid, ts, xs, steps: STEPS, seed: runSeed, lr: LR,
-      phys: { ts: physTs, d: spring.d, w0, lam, fix: fix === "none" ? null : fix, ...(FIX_SETTINGS[fix] ?? {}) } });
+      phys: { ts: physTs, d: spring.d, w0, lam, learn: learn ? LEARN_START : null,
+        fix: fix === "none" || learn ? null : fix, ...(FIX_SETTINGS[fix] ?? {}) } });
     workers.push(w);
   }
 }
@@ -213,6 +218,12 @@ for (const input of document.querySelectorAll('input[name="w0"]')) {
     truth = exactSpring(grid, spring.d, w0);
     physTs = spaced(physCount(w0));
     changed(`Stiffness ω0 = ${w0}: ${physTs.length} physics points. Your dots keep their times.`);
+  });
+}
+for (const input of document.querySelectorAll('input[name="consts"]')) {
+  input.addEventListener("change", () => {
+    learn = input.value === "learn";
+    changed(learn ? "d and ω0 hidden: the physics-informed net learns them (no fix is used)." : "d and ω0 given to the net.");
   });
 }
 for (const input of document.querySelectorAll('input[name="fix"]')) {

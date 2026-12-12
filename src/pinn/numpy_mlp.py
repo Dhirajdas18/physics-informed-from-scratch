@@ -171,3 +171,28 @@ def fit(params, t, x, tp, s: dict, steps: int):
             if w.min() > s["delta"] or stage_steps >= per_stage:
                 stage, stage_steps = stage + 1, 0
     return params, {"steps": step, "lam_d": lam_d, "stage": stage}
+
+
+def constant_grads(params, t: np.ndarray, d: float, w0: float) -> tuple[float, float]:
+    """Gradient of mean r^2 w.r.t. a = log d and b = log w0 (topic 5: d, w0 learned).
+
+    dr/dd = 2 x', dr/dw0 = 2 w0 x, and d/da = d * d/dd, d/db = w0 * d/dw0.
+    """
+    x, x1, x2, _ = derivs(params, t)
+    r = x2 + 2.0 * d * x1 + w0**2 * x
+    return float(np.mean(4.0 * d * r * x1)), float(np.mean(4.0 * w0**2 * r * x))
+
+
+def inverse_fit(params, t_data, x_data, t_phys, d0: float, w00: float, lam: float, lr: float,
+                steps: int):
+    """Adam on data MSE + lam * mean r^2 over the net and (log d, log w0), as torch does."""
+    a, b = np.log(d0), np.log(w00)
+    state = None
+    for _ in range(steps):
+        d, w0 = float(np.exp(a)), float(np.exp(b))
+        _, _, g = pinn_grads(params, t_data, x_data, t_phys, d, w0, lam)
+        ga, gb = constant_grads(params, t_phys, d, w0)
+        full, state = adam_step([*params, (np.array(a), np.array(b))],
+                                [*g, (np.array(lam * ga), np.array(lam * gb))], state, lr)
+        params, (a, b) = full[:-1], full[-1]
+    return params, float(np.exp(a)), float(np.exp(b))
