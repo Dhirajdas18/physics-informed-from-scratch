@@ -1,4 +1,5 @@
-"""The same tanh network in NumPy: forward pass, backpropagation of the data loss, and Adam.
+"""The same tanh network in NumPy: forward pass, x' and x'' w.r.t. the input, backpropagation
+of the data and physics losses, and Adam.
 
 Written out by hand so every gradient can be compared with PyTorch autograd.
 """
@@ -39,6 +40,61 @@ def grads(params, t: np.ndarray, x_true: np.ndarray):
         if i > 0:
             g = (g @ W) * (1.0 - h_in**2)  # h_in = tanh(z) of the layer below: tanh' = 1 - tanh^2
     return loss, out[::-1]
+
+
+def derivs(params, t: np.ndarray):
+    """x, dx/dt and d2x/dt2 for inputs t (N, 1), carried forward layer by layer.
+
+    Linear layer: z = W h + b, so z' = W h' and z'' = W h''.
+    tanh layer: a = tanh z, s = 1 - a^2, a' = s z', a'' = s z'' - 2 a s z'^2.
+    """
+    h, h1, h2 = t, np.ones_like(t), np.zeros_like(t)
+    cache = []
+    for i, (W, b) in enumerate(params):
+        z, z1, z2 = h @ W.T + b, h1 @ W.T, h2 @ W.T
+        last = i == len(params) - 1
+        cache.append((h, h1, h2, None if last else (np.tanh(z), z1, z2)))
+        if last:
+            h, h1, h2 = z, z1, z2
+        else:
+            a = cache[-1][3][0]
+            s = 1.0 - a**2
+            h, h1, h2 = a, s * z1, s * z2 - 2.0 * a * s * z1**2
+    return h, h1, h2, cache
+
+
+def _backprop_derivs(params, cache, g, g1, g2):
+    """Weight grads given dL/dx, dL/dx', dL/dx'' at the output (backprop through derivs)."""
+    out = []
+    for i in range(len(params) - 1, -1, -1):
+        W, _ = params[i]
+        h, h1, h2, act = cache[i]
+        if act is not None:  # this layer's output went through tanh: undo it first
+            a, z1, z2 = act
+            s = 1.0 - a**2
+            g, g1, g2 = (g * s - 2.0 * g1 * a * s * z1
+                         + g2 * (-2.0 * a * s * z2 - 2.0 * s * (1.0 - 3.0 * a**2) * z1**2),
+                         g1 * s - 4.0 * g2 * a * s * z1,
+                         g2 * s)
+        out.append((g.T @ h + g1.T @ h1 + g2.T @ h2, g.sum(axis=0)))
+        g, g1, g2 = g @ W, g1 @ W, g2 @ W
+    return out[::-1]
+
+
+def physics_grads(params, t: np.ndarray, d: float, w0: float):
+    """Mean squared spring residual r = x'' + 2d x' + w0^2 x at t, and its weight gradient."""
+    x, x1, x2, cache = derivs(params, t)
+    r = x2 + 2.0 * d * x1 + w0**2 * x
+    gr = 2.0 * r / r.size  # dL/dr
+    return float(np.mean(r**2)), _backprop_derivs(params, cache, w0**2 * gr, 2.0 * d * gr, gr)
+
+
+def pinn_grads(params, t_data, x_data, t_phys, d: float, w0: float, lam: float):
+    """The post's loss: data MSE + lam * mean residual^2, its two parts, and its gradient."""
+    data, gd = grads(params, t_data, x_data)
+    phys, gp = physics_grads(params, t_phys, d, w0)
+    total = [(Wd + lam * Wp, bd + lam * bp) for (Wd, bd), (Wp, bp) in zip(gd, gp, strict=True)]
+    return data + lam * phys, {"data": data, "physics": phys}, total
 
 
 def adam_step(params, grads, state, lr: float = 1e-3, b1=0.9, b2=0.999, eps=1e-8):

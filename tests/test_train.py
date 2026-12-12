@@ -40,3 +40,45 @@ def test_errors_known_values():
     assert e["mean_abs"] == pytest.approx(5 / 3)
     assert e["max_abs"] == pytest.approx(2.0)
     assert e["rel_l2"] == pytest.approx(np.sqrt(1 + 4 + 4) / np.sqrt(1 + 1 + 4))
+
+
+def test_data_key_unchanged():
+    # topic 1's cached weights stay valid: PINN-only settings must not enter the data key
+    assert train.run_key(train.settings("data")) == "f7923f94"
+    with pytest.raises(ValueError):
+        train.settings("data", lam=1e-3)
+
+
+def test_pinn_settings():
+    s = train.settings("pinn")
+    assert s["lam"] == 1e-4 and s["n_phys"] == 30
+    assert train.run_key(train.settings("pinn", lam=1e-3)) != train.run_key(s)
+
+
+def test_pinn_loss_matches_numpy():
+    from pinn import models, numpy_mlp, spring
+
+    torch.manual_seed(1)
+    net = models.mlp().double()
+    t_data, _ = spring.data(spring.grid())
+    t, x = t_data[:, None], spring.exact(t_data)[:, None]
+    tp = np.linspace(0, 1, 30)[:, None]
+    total, data, phys = train.pinn_loss(net, torch.from_numpy(t), torch.from_numpy(x),
+                                        torch.from_numpy(tp), spring.D, spring.W0, 1e-4)
+    ref, parts, _ = numpy_mlp.pinn_grads(numpy_mlp.params_from_torch(net), t, x, tp,
+                                         spring.D, spring.W0, 1e-4)
+    assert total.item() == pytest.approx(ref, rel=1e-12)
+    assert data.item() == pytest.approx(parts["data"], rel=1e-12)
+    assert phys.item() == pytest.approx(parts["physics"], rel=1e-12)
+
+
+def test_pinn_get_caches():
+    a = train.get("pinn", 0, steps=200)
+    b = train.get("pinn", 0, steps=200)
+    assert len(list(train.RUNS.glob("pinn-*.pt"))) == 1
+    for p, q in zip(a["net"].parameters(), b["net"].parameters(), strict=True):
+        assert torch.equal(p, q)
+    assert all(len(c) == 4 for c in a["loss_curve"])
+    step, total, data, phys = a["loss_curve"][-1]
+    assert step == 200 and total == pytest.approx(data + phys, rel=1e-5)
+    assert total < a["loss_curve"][0][1]
