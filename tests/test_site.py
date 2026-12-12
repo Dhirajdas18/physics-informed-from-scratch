@@ -21,7 +21,10 @@ def test_spring_json_matches_exact():
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_js():
-    r = subprocess.run(["node", "--test", "tests/"], cwd=ROOT, capture_output=True, text=True)
+    files = sorted(str(p) for p in (ROOT / "tests").glob("*.test.mjs"))
+    assert len(files) == 2
+    # explicit files: older Node (CI runners) can't take a folder after --test
+    r = subprocess.run(["node", "--test", *files], cwd=ROOT, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout[-2000:]
 
 
