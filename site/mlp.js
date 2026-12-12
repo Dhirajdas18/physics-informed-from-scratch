@@ -96,3 +96,87 @@ export function adamStep(params, g, state, lr = 1e-3, b1 = 0.9, b2 = 0.999, eps 
   });
   return { params: next, state: { step: k, m: s.m, v: s.v } };
 }
+
+// x, dx/dt, d2x/dt2 at one t, carried forward layer by layer (port of numpy_mlp.derivs).
+// Each cache entry: the layer's input (h, h', h'') and, for tanh layers, (a, z', z'').
+function runDerivs(params, t) {
+  let h = Float64Array.of(t), h1 = Float64Array.of(1), h2 = Float64Array.of(0);
+  const cache = [];
+  params.forEach((p, l) => {
+    const z = new Float64Array(p.out), z1 = new Float64Array(p.out), z2 = new Float64Array(p.out);
+    for (let o = 0; o < p.out; o++) {
+      let s = p.b[o], s1 = 0, s2 = 0;
+      for (let i = 0; i < p.in; i++) {
+        const w = p.W[o * p.in + i];
+        s += w * h[i]; s1 += w * h1[i]; s2 += w * h2[i];
+      }
+      z[o] = s; z1[o] = s1; z2[o] = s2;
+    }
+    if (l === params.length - 1) {
+      cache.push({ h, h1, h2, act: null });
+      h = z; h1 = z1; h2 = z2;
+      return;
+    }
+    const a = z.map(Math.tanh), a1 = new Float64Array(p.out), a2 = new Float64Array(p.out);
+    for (let o = 0; o < p.out; o++) {
+      const s = 1 - a[o] * a[o];
+      a1[o] = s * z1[o];
+      a2[o] = s * z2[o] - 2 * a[o] * s * z1[o] * z1[o];
+    }
+    cache.push({ h, h1, h2, act: { a, z1, z2 } });
+    h = a; h1 = a1; h2 = a2;
+  });
+  return { x: h[0], x1: h1[0], x2: h2[0], cache };
+}
+
+// Mean squared spring residual r = x'' + 2d x' + w0^2 x over ts, added into g scaled by `scale`.
+function addPhysics(params, ts, d, w0, g, scale) {
+  let loss = 0;
+  for (const t of ts) {
+    const { x, x1, x2, cache } = runDerivs(params, t);
+    const r = x2 + 2 * d * x1 + w0 * w0 * x;
+    loss += r * r;
+    const gr = (scale * 2 * r) / ts.length;
+    let ga = Float64Array.of(w0 * w0 * gr), ga1 = Float64Array.of(2 * d * gr), ga2 = Float64Array.of(gr);
+    for (let l = params.length - 1; l >= 0; l--) {
+      const p = params[l], { h, h1, h2, act } = cache[l];
+      if (act) { // undo tanh: adjoints of (a, a', a'') -> adjoints of (z, z', z'')
+        const { a, z1, z2 } = act;
+        for (let o = 0; o < p.out; o++) {
+          const s = 1 - a[o] * a[o], u = a[o] * s * z1[o];
+          const gz = ga[o] * s - 2 * ga1[o] * u
+            + ga2[o] * (-2 * a[o] * s * z2[o] - 2 * s * (1 - 3 * a[o] * a[o]) * z1[o] * z1[o]);
+          ga1[o] = ga1[o] * s - 4 * ga2[o] * u;
+          ga2[o] = ga2[o] * s;
+          ga[o] = gz;
+        }
+      }
+      for (let o = 0; o < p.out; o++) {
+        g[l].b[o] += ga[o];
+        for (let i = 0; i < p.in; i++) {
+          g[l].W[o * p.in + i] += ga[o] * h[i] + ga1[o] * h1[i] + ga2[o] * h2[i];
+        }
+      }
+      if (l > 0) {
+        const b0 = new Float64Array(p.in), b1 = new Float64Array(p.in), b2 = new Float64Array(p.in);
+        for (let i = 0; i < p.in; i++) {
+          let s0 = 0, s1 = 0, s2 = 0;
+          for (let o = 0; o < p.out; o++) {
+            const w = p.W[o * p.in + i];
+            s0 += ga[o] * w; s1 += ga1[o] * w; s2 += ga2[o] * w;
+          }
+          b0[i] = s0; b1[i] = s1; b2[i] = s2;
+        }
+        ga = b0; ga1 = b1; ga2 = b2;
+      }
+    }
+  }
+  return loss / ts.length;
+}
+
+// The post's loss: data MSE + lam * mean residual^2 (port of numpy_mlp.pinn_grads).
+export function pinnGrads(params, ts, xs, tsPhys, d, w0, lam) {
+  const { loss: data, grads: g } = grads(params, ts, xs);
+  const physics = addPhysics(params, tsPhys, d, w0, g, lam);
+  return { loss: data + lam * physics, data, physics, grads: g };
+}

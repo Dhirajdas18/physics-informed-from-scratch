@@ -1,8 +1,11 @@
-import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS, hitPoint, DragTracker } from "./lab-core.js";
+import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS, hitPoint, DragTracker, compareText } from "./lab-core.js";
 
-const STEPS = 20000; // timing spike: 20,000 steps take ~1.6 s in Node
+// timing spike (Node, this Mac): 20,000 steps take ~1.6 s data-only and ~7.4 s physics-informed
+const STEPS = 20000;
 const LR = 1e-3;
-const COLORS = { truth: "#a3a29c", net: "#eb6834", dot: "#0b0b0b", shade: "rgba(223,230,236,0.6)",
+const LAM = 1e-4;
+const N_PHYS = 30;
+const COLORS = { truth: "#a3a29c", net: "#eb6834", pinn: "#2a78d6", dot: "#0b0b0b", shade: "rgba(223,230,236,0.6)",
   grid: "#e6e5e1", text: "#52514e", ring: "#2a78d6" };
 
 const canvas = document.getElementById("chart");
@@ -23,9 +26,10 @@ try {
 const { t: grid, x: truth } = spring;
 let pts = [...spring.default_idx];
 let picked = -1;
-let pred = null;
+const physTs = Array.from({ length: N_PHYS }, (_, k) => k / (N_PHYS - 1));
+let preds = {};
 let seed = 0;
-let worker = null;
+let workers = [];
 const gate = new RunGate();
 
 const pad = { l: 44, r: 12, t: 12, b: 32 };
@@ -51,7 +55,7 @@ function draw() {
     if (toX(1) - x0 > 70) {
       ctx.fillStyle = COLORS.text;
       ctx.textAlign = "center";
-      ctx.fillText("no data here", (x0 + toX(1)) / 2, h - pad.b - 8);
+      ctx.fillText("no data here", (x0 + toX(1)) / 2, h - pad.b - 20);
     }
   }
   ctx.strokeStyle = COLORS.grid; ctx.lineWidth = 1; ctx.fillStyle = COLORS.text;
@@ -67,8 +71,14 @@ function draw() {
     ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash); ctx.lineCap = "round";
     ctx.stroke(); ctx.setLineDash([]);
   };
+  ctx.strokeStyle = COLORS.dot; ctx.lineWidth = 1.5; // physics points: ticks on the time axis
+  for (const t of physTs) {
+    ctx.beginPath(); ctx.moveTo(toX(t), h - pad.b); ctx.lineTo(toX(t), h - pad.b - 7); ctx.stroke();
+  }
   line(truth, COLORS.truth, 5, []);
-  if (pred) line(pred.map((v) => Math.max(-5, Math.min(5, v))), COLORS.net, 2, [7, 5]);
+  const clip = (ys) => ys.map((v) => Math.max(-5, Math.min(5, v)));
+  if (preds.data) line(clip(preds.data.pred), COLORS.net, 2, [7, 5]);
+  if (preds.pinn) line(clip(preds.pinn.pred), COLORS.pinn, 2, []);
   pts.forEach((i, k) => {
     ctx.beginPath(); ctx.arc(toX(grid[i]), toY(truth[i]), 5, 0, 2 * Math.PI);
     ctx.fillStyle = COLORS.dot; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke();
@@ -80,38 +90,57 @@ function draw() {
 }
 
 function changed(msg) {
-  worker?.terminate(); worker = null; gate.start(); // drop any run still going
-  pred = null;
+  stopWorkers(); gate.start(); // drop any run still going
+  preds = {};
   trainBtn.disabled = pts.length === 0;
   statusEl.textContent = pts.length ? `${pts.length} of ${MAX_POINTS} dots` : "Place at least 1 dot to train.";
   resultEl.textContent = msg ?? "";
   draw();
 }
 
+function stopWorkers() {
+  workers.forEach((w) => w.terminate());
+  workers = [];
+}
+
+const progressText = () => ["data", "pinn"].map((k) => {
+  const name = k === "data" ? "data-only" : "physics-informed";
+  const p = preds[k];
+  return p?.done ? `${name} done` : `${name} step ${(p?.step ?? 0).toLocaleString("en")} of ${STEPS.toLocaleString("en")}`;
+}).join(", ");
+
+// Both nets start from the same random weights (same seed); only the loss differs.
 function train() {
-  worker?.terminate();
-  worker = new Worker("worker.js", { type: "module" });
+  stopWorkers();
   const runId = gate.start();
   const runSeed = seed++;
+  preds = {};
   trainBtn.disabled = true;
   statusEl.textContent = "Training…";
   resultEl.textContent = "";
-  worker.onmessage = ({ data }) => {
-    if (!gate.accept(data)) return;
-    pred = data.pred;
-    statusEl.textContent = data.done ? `${pts.length} of ${MAX_POINTS} dots` : `Training… step ${data.step.toLocaleString()} of ${data.steps.toLocaleString()}`;
-    if (data.done) {
-      trainBtn.disabled = false;
-      trainBtn.textContent = "Train again (new random start)";
-      const err = noDataError(pred, truth, pts);
-      resultEl.textContent = err === null
-        ? `Trained (start ${runSeed}). Your last dot is at the end, so there is no stretch without data.`
-        : `Trained (start ${runSeed}). Mean error after your last dot: ${err.toFixed(3)}.`;
-    }
-    draw();
-  };
-  worker.postMessage({ runId, grid, ts: pts.map((i) => grid[i]), xs: pts.map((i) => truth[i]),
-    steps: STEPS, seed: runSeed, lr: LR });
+  const ts = pts.map((i) => grid[i]), xs = pts.map((i) => truth[i]);
+  for (const kind of ["data", "pinn"]) {
+    const w = new Worker("worker.js", { type: "module" });
+    w.onmessage = ({ data }) => {
+      if (!gate.accept(data)) return;
+      preds[data.kind] = data;
+      const done = preds.data?.done && preds.pinn?.done;
+      statusEl.textContent = done ? `${pts.length} of ${MAX_POINTS} dots` : `Training… ${progressText()}`;
+      if (done) {
+        stopWorkers();
+        trainBtn.disabled = false;
+        trainBtn.textContent = "Train again (new random start)";
+        const errData = noDataError(preds.data.pred, truth, pts);
+        resultEl.textContent = errData === null
+          ? `Trained (start ${runSeed}). Your last dot is at the end, so there is no stretch without data.`
+          : `Trained (start ${runSeed}). ${compareText(errData, noDataError(preds.pinn.pred, truth, pts))}`;
+      }
+      draw();
+    };
+    w.postMessage({ runId, kind, grid, ts, xs, steps: STEPS, seed: runSeed, lr: LR,
+      phys: { ts: physTs, d: spring.d, w0: spring.w0, lam: LAM } });
+    workers.push(w);
+  }
 }
 
 // Pointer: tap near a dot picks and drags it; tap elsewhere adds a dot at that time.

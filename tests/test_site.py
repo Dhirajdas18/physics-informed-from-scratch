@@ -22,7 +22,7 @@ def test_spring_json_matches_exact():
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_js():
     files = sorted(str(p) for p in (ROOT / "tests").glob("*.test.mjs"))
-    assert len(files) == 2
+    assert len(files) == 2  # mlp + lab-core
     # explicit files: older Node (CI runners) can't take a folder after --test
     r = subprocess.run(["node", "--test", *files], cwd=ROOT, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout[-2000:]
@@ -42,3 +42,18 @@ def test_js_fixture_is_current():
             for part in ("W", "b"):
                 assert np.allclose(a[part], np.asarray(b[part]), rtol=0, atol=1e-12)
     assert saved["t"] == fresh["t"] and saved["steps"] == fresh["steps"]
+
+
+def test_js_pinn_fixture_is_current():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("site_data", ROOT / "scripts/site_data.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    saved = json.loads((ROOT / "tests/fixtures/pinn_adam50.json").read_text())
+    fresh = mod.pinn_fixture()
+    for key in ("init", "final"):
+        for a, b in zip(saved[key], fresh[key], strict=True):
+            for part in ("W", "b"):
+                assert np.allclose(a[part], np.asarray(b[part]), rtol=0, atol=1e-12)
+    assert saved["t_phys"] == fresh["t_phys"] and saved["lam"] == fresh["lam"]

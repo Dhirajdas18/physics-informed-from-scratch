@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS, hitPoint, DragTracker } from "../site/lab-core.js";
+import { nearestIndex, addPoint, movePoint, noDataError, RunGate, MAX_POINTS, hitPoint, DragTracker, compareText } from "../site/lab-core.js";
 
 const grid = Array.from({ length: 11 }, (_, i) => i / 10);
 
@@ -52,4 +52,17 @@ test("drag_keeps_grab_offset_and_ignores_jitter", () => {
   d.start(108, 100); // grabbed 8px right of the dot's centre at x = 100
   assert.equal(d.move(110), null); // 2px of jitter: no move
   assert.equal(d.move(118), 110); // past threshold: dot centre follows, offset kept
+});
+
+test("compare_text", () => {
+  assert.equal(compareText(0.6021, 0.003),
+    "Mean error after your last dot: data-only net 0.602, physics-informed net 0.0030 (201× smaller).");
+  assert.equal(compareText(0.01, 0.02),
+    "Mean error after your last dot: data-only net 0.010, physics-informed net 0.020 (not smaller here).");
+});
+
+test("compare_text_small_and_zero_ratios", () => {
+  assert.match(compareText(0.012, 0.010), /\(1\.2× smaller\)/);
+  assert.match(compareText(0.5, 0), /\(far smaller\)/);
+  assert.match(compareText(NaN, 0.1), /could not be measured/);
 });

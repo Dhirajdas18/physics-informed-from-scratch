@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { init, forward, grads, adamStep, mulberry32, fromJSON } from "../site/mlp.js";
+import { init, forward, grads, adamStep, mulberry32, fromJSON, pinnGrads } from "../site/mlp.js";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/mlp_adam50.json", import.meta.url)));
 
@@ -46,4 +46,16 @@ test("duplicate_and_single_points", () => {
     assert.ok(Number.isFinite(loss) && loss < 1e-3);
     assert.ok(forward(params, [0, 0.5, 1]).every(Number.isFinite));
   }
+});
+
+test("pinn_matches_numpy", () => {
+  const px = JSON.parse(readFileSync(new URL("./fixtures/pinn_adam50.json", import.meta.url)));
+  const step = (params) => pinnGrads(params, px.t, px.x, px.t_phys, px.d, px.w0, px.lam);
+  let params = fromJSON(px.init);
+  const first = step(params);
+  assert.ok(Math.abs(first.loss - px.loss0) / px.loss0 < 1e-12);
+  assert.ok(Math.abs(first.physics - px.physics0) / px.physics0 < 1e-12);
+  let state = null;
+  for (let k = 0; k < px.steps; k++) ({ params, state } = adamStep(params, step(params).grads, state, px.lr));
+  assert.ok(maxDiff(params, fromJSON(px.final)) < 1e-12);
 });

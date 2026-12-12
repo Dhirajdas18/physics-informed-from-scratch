@@ -61,3 +61,15 @@ export class DragTracker {
     return pointerX + this.offset;
   }
 }
+
+const fmt = (v) => (v >= 0.01 ? v.toFixed(3) : v.toPrecision(2));
+
+// Readout once both nets are trained: each net's error after the last dot, and the ratio.
+export function compareText(errData, errPinn) {
+  if (!Number.isFinite(errData) || !Number.isFinite(errPinn)) return "The error after your last dot could not be measured.";
+  const ratio = errData / errPinn;
+  const how = errPinn >= errData ? "not smaller here"
+    : errPinn === 0 ? "far smaller"
+      : `${ratio < 10 ? ratio.toFixed(1) : Math.round(ratio).toLocaleString("en")}× smaller`;
+  return `Mean error after your last dot: data-only net ${fmt(errData)}, physics-informed net ${fmt(errPinn)} (${how}).`;
+}

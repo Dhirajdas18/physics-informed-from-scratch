@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from pinn import models, numpy_mlp, spring
@@ -34,7 +35,31 @@ def fixture(steps: int = 50) -> dict:
             "init": as_list(init), "final": as_list(params), "loss0": loss0}
 
 
+def pinn_fixture(steps: int = 50, lam: float = 1e-4) -> dict:
+    """Seed-0 init in float64, then `steps` NumPy Adam steps on the physics-informed loss."""
+    torch.manual_seed(0)
+    params = numpy_mlp.params_from_torch(models.mlp().double())
+    t_data, _ = spring.data(spring.grid())
+    t, x = t_data[:, None], spring.exact(t_data)[:, None]
+    tp = np.linspace(0, 1, 30)[:, None]
+    init = params
+    state = None
+    for _ in range(steps):
+        _, _, g = numpy_mlp.pinn_grads(params, t, x, tp, spring.D, spring.W0, lam)
+        params, state = numpy_mlp.adam_step(params, g, state)
+    loss0, parts0, _ = numpy_mlp.pinn_grads(init, t, x, tp, spring.D, spring.W0, lam)
+    return {"t": t[:, 0].tolist(), "x": x[:, 0].tolist(), "t_phys": tp[:, 0].tolist(),
+            "d": spring.D, "w0": spring.W0, "lam": lam, "steps": steps, "lr": 1e-3,
+            "init": _as_list(init), "final": _as_list(params), "loss0": loss0,
+            "physics0": parts0["physics"]}
+
+
+def _as_list(ps):
+    return [{"W": W.tolist(), "b": b.tolist()} for W, b in ps]
+
+
 if __name__ == "__main__":
     (root / "site/data/spring.json").write_text(json.dumps(spring_json()) + "\n")
     (root / "tests/fixtures/mlp_adam50.json").write_text(json.dumps(fixture()) + "\n")
-    print("wrote site/data/spring.json and tests/fixtures/mlp_adam50.json")
+    (root / "tests/fixtures/pinn_adam50.json").write_text(json.dumps(pinn_fixture()) + "\n")
+    print("wrote site/data/spring.json and tests/fixtures/{mlp,pinn}_adam50.json")
