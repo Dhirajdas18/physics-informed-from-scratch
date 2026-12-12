@@ -8,7 +8,7 @@ import numpy as np
 import torch
 from scipy.integrate import solve_ivp
 
-from pinn import models, numpy_mlp, plots, spring, train
+from pinn import fits, models, numpy_mlp, plots, spring, train
 
 DATA = Path("docs/data")
 FIGS = Path("docs")
@@ -440,3 +440,76 @@ def t6(budget: int | None = None) -> dict:
                             SNAP_T, FIGS / "t6_snapshots.png")
     plots.burgers_cost(fd, nets, FIGS / "t6_cost.png")
     return _save("t6", out)
+
+
+def _spring_rivals(w0: float, T: float) -> list[dict]:
+    """ODE rows on the PINN's 10 dots: d, w0 known (fit x0, v0) and unknown (topic-5 starts)."""
+    import time
+
+    tt = spring.grid(T)
+    t_data, _ = spring.data(spring.grid())
+    y = spring.exact(t_data, spring.D, w0)
+    true, mask = spring.exact(tt, spring.D, w0), spring.no_data_mask(tt, t_data)
+
+    start = time.perf_counter()  # known constants: x = x0 b1 + v0 b2, linear in (x0, v0)
+    known = {"d": spring.D, "w0": w0}
+    basis = [fits.ode_curve({**known, "x0": a, "v0": b}, t_data)  # t_data[0] = 0
+             for a, b in ((1.0, 0.0), (0.0, 1.0))]
+    (x0, v0), *_ = np.linalg.lstsq(np.stack(basis, 1), y, rcond=None)
+    pred = fits.ode_curve({**known, "x0": x0, "v0": v0}, tt)
+    rows = [{"method": "ode_known", **errors(pred, true, mask),
+             "seconds": time.perf_counter() - start}]
+
+    tries = [fits.ode(t_data, y, d0, w00) for d0, w00 in STARTS]
+    best = min(tries, key=lambda f: f["cost"])  # chosen on the dots only
+    rows.append({"method": "ode_fit", **errors(fits.ode_curve(best, tt), true, mask),
+                 "seconds": sum(f["seconds"] for f in tries), "d": best["d"], "w0_fit": best["w0"]})
+    return rows
+
+
+def t7(src: Path | None = None) -> dict:
+    """Wrap-up: every case, PINN against its classical rival, error and time, worth it or not."""
+    src = src or DATA
+    t4, t5, t6 = (json.loads((src / f"t{n}.json").read_text()) for n in (4, 5, 6))
+    spring_rows, verdicts = [], []
+    for case in t4["cases"]:
+        w0, T = case["w0"], case["T"]
+        ms = case["methods"]
+        best = min((m for m in ms if m != "none"), key=lambda m: ms[m]["summary"]["rel_l2"]["mean"])
+        rows = [{"method": "pinn", "rel_l2": ms["none"]["summary"]["rel_l2"]["mean"],
+                 "seconds": ms["none"]["summary"]["seconds"]["mean"]},
+                {"method": "best_fix", "fix": best, "rel_l2": ms[best]["summary"]["rel_l2"]["mean"],
+                 "seconds": ms[best]["summary"]["seconds"]["mean"]},
+                *_spring_rivals(w0, T)]
+        for r in rows:
+            r.update(w0=w0, T=T, fails=r["rel_l2"] > FAIL_REL_L2)
+        spring_rows += rows
+        nets = [r for r in rows if r["method"] in ("pinn", "best_fix") and not r["fails"]]
+        rival = next(r for r in rows if r["method"] == "ode_known")  # same information as the PINN
+        win = [r for r in nets
+               if r["rel_l2"] < rival["rel_l2"] and r["seconds"] <= rival["seconds"]]
+        verdicts.append({"case": f"spring, w0 = {w0:g}, T = {T:g}",
+                         "worth_it": "yes" if win else "no: ODE solver"})
+
+    inverse = [{"n_data": c["n_data"], "span": c["span"], "noise": c["noise"],
+                **{m: {"success_share": c["methods"][m]["summary"]["success_share"],
+                       "seconds": c["methods"][m]["summary"]["seconds"]["median"]}
+                   for m in INVERSE_METHODS}} for c in t5["cells"]]
+    for c in inverse:
+        best = max(("closed_form", "ode"), key=lambda m: c[m]["success_share"])
+        verdicts.append({"case": f"inverse, {c['n_data']} dots ({c['span']}), noise {c['noise']:g}",
+                         "worth_it": "yes" if c["pinn"]["success_share"] > c[best]["success_share"]
+                         else f"no: {best.replace('_', '-')} fit"})
+
+    lb, fd = t6["nets"]["lbfgs"]["summary"], t6["coarsest_fd_matching_lbfgs"]
+    fd = fd or {"cells": None, "rel_l2": None, "seconds": None}  # None: no grid reached the PINN
+    burgers = {"pinn_rel_l2": lb["rel_l2"]["mean"], "pinn_seconds": lb["seconds"]["mean"],
+               "fd_cells": fd["cells"], "fd_rel_l2": fd["rel_l2"], "fd_seconds": fd["seconds"]}
+    fd_wins = fd["seconds"] is not None and fd["seconds"] < burgers["pinn_seconds"]
+    verdicts.append({"case": "Burgers", "worth_it": "no: finite differences" if fd_wins else "yes"})
+
+    FIGS.mkdir(parents=True, exist_ok=True)
+    plots.summary(spring_rows, CASES4, FAIL_REL_L2, FIGS / "t7_summary.png")
+    return _save("t7", {"failure_rule": t4["failure_rule"], "starts": STARTS,
+                        "spring": spring_rows, "inverse": inverse, "burgers": burgers,
+                        "verdicts": verdicts})

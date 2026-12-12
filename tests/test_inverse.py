@@ -101,3 +101,10 @@ def test_inverse_settings_and_training():
     step, *_, d_hat, w_hat = a["loss_curve"][-1]
     assert step == 30 and (d_hat, w_hat) == pytest.approx(a["consts"], rel=1e-6)
     assert d_hat != 1.0 and w_hat != 30.0  # they move
+
+
+def test_ode_fit_curve_extrapolates_clean_data():
+    t, y = spring.inverse_data(10, "post", 0.0, seed=0)
+    f = fits.ode(t, y, d0=3.0, w00=15.0)
+    tt = spring.grid()
+    assert np.max(np.abs(fits.ode_curve(f, tt) - spring.exact(tt))) < 1e-6

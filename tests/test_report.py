@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -206,3 +207,34 @@ def test_t6_shape(tmp_path, monkeypatch):
 def test_lab_json_refuses_nan(tmp_path):
     with pytest.raises(ValueError):
         report._write_json(tmp_path / "x.json", {"a": [1.0, float("nan")]}, null_nan=False)
+
+
+def test_t7_wrap_up(tmp_path, monkeypatch):
+    src = Path("docs/data").resolve()
+    monkeypatch.setattr(report, "DATA", tmp_path / "data")
+    monkeypatch.setattr(report, "FIGS", tmp_path / "figs")
+    out = report.t7(src=src)
+    spring_rows = [r for r in out["spring"] if r["w0"] == 20.0 and r["T"] == 1.0]
+    by = {r["method"]: r for r in spring_rows}
+    assert set(by) == {"pinn", "best_fix", "ode_known", "ode_fit"}
+    t4 = json.loads((src / "t4.json").read_text())
+    assert by["pinn"]["rel_l2"] == t4["cases"][0]["methods"]["none"]["summary"]["rel_l2"]["mean"]
+    assert by["ode_known"]["rel_l2"] < 1e-6  # same information as the PINN, solved exactly
+    assert len(out["spring"]) == 4 * len(report.CASES4)
+    assert all(isinstance(c["worth_it"], str) and c["worth_it"] for c in out["verdicts"])
+    assert (tmp_path / "figs" / "t7_summary.png").exists()
+
+
+def test_t7_burgers_when_no_grid_matches(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    src.mkdir()
+    for n in (4, 5):
+        (src / f"t{n}.json").write_text(Path(f"docs/data/t{n}.json").read_text())
+    t6 = json.loads(Path("docs/data/t6.json").read_text())
+    t6["coarsest_fd_matching_lbfgs"] = None
+    (src / "t6.json").write_text(json.dumps(t6))
+    monkeypatch.setattr(report, "DATA", tmp_path / "data")
+    monkeypatch.setattr(report, "FIGS", tmp_path / "figs")
+    out = report.t7(src=src)
+    assert out["burgers"]["fd_cells"] is None
+    assert out["verdicts"][-1] == {"case": "Burgers", "worth_it": "yes"}

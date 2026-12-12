@@ -332,3 +332,31 @@ def burgers_cost(fd: list, nets: dict, path: Path) -> None:
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
+
+
+SUMMARY_METHODS = {"pinn": ("PINN, as the post", 0), "best_fix": ("PINN, best published fix", 2),
+                   "ode_fit": ("ODE fit, d and ω0 unknown", 1),
+                   "ode_known": ("ODE solver, d and ω0 known", 3)}
+
+
+def summary(rows: list, cases, fail: float, path: Path) -> None:
+    """Error after the last measurement per spring case and method (log), failure line dashed."""
+    style()
+    fig, ax = plt.subplots(figsize=(8, 4))
+    labels = [f"ω0 = {w0:g}, T = {T:g}" for w0, T in cases]
+    floor = 1e-12  # the exact solver's error is at rounding level: drawn at the floor
+    for k, (m, (name, c)) in enumerate(SUMMARY_METHODS.items()):
+        ys = [max(r["rel_l2"], floor) for w0, T in cases for r in rows
+              if r["method"] == m and (r["w0"], r["T"]) == (w0, T)]
+        ax.scatter(np.arange(len(cases)) + (k - 1.5) * 0.15, ys, color=SERIES[c], s=40,
+                   label=name, zorder=3)
+    ax.axhline(fail, color=MUTED, ls="--", lw=1)
+    ax.text(0.99, fail * 1.4, f"fails above {fail}", transform=ax.get_yaxis_transform(),
+            ha="right", fontsize=8, color=TEXT_2)
+    ax.set(yscale="log", xticks=range(len(cases)), xticklabels=labels,
+           ylabel="relative L2 after the last dot")
+    ax.legend(frameon=False, fontsize=9, loc="center right")
+    ax.set_title("The spring cases: four ways to predict past the 10 dots")
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)

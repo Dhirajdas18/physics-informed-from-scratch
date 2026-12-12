@@ -1,0 +1,509 @@
+{
+  "failure_rule": "relative L2 on the no-data stretch > 0.3, mean of 5 seeds",
+  "starts": [
+    [
+      1.0,
+      10.0
+    ],
+    [
+      1.0,
+      30.0
+    ],
+    [
+      4.0,
+      10.0
+    ],
+    [
+      4.0,
+      30.0
+    ],
+    [
+      3.0,
+      15.0
+    ]
+  ],
+  "spring": [
+    {
+      "method": "pinn",
+      "rel_l2": 0.03991701718623671,
+      "seconds": 5.423865283199848,
+      "w0": 20.0,
+      "T": 1.0,
+      "fails": false
+    },
+    {
+      "method": "best_fix",
+      "fix": "fourier",
+      "rel_l2": 1.4311553101385075,
+      "seconds": 14.420629449800254,
+      "w0": 20.0,
+      "T": 1.0,
+      "fails": true
+    },
+    {
+      "method": "ode_known",
+      "mean_abs": 1.3107659472872337e-11,
+      "max_abs": 4.540484654924626e-11,
+      "rel_l2": 8.031162936719558e-11,
+      "seconds": 0.0038048749993322417,
+      "w0": 20.0,
+      "T": 1.0,
+      "fails": false
+    },
+    {
+      "method": "ode_fit",
+      "mean_abs": 1.308298313449375e-11,
+      "max_abs": 5.4494297963003646e-11,
+      "rel_l2": 8.072160905860082e-11,
+      "seconds": 0.17062733400598518,
+      "d": 2.0000000000847424,
+      "w0_fit": 20.00000000018839,
+      "w0": 20.0,
+      "T": 1.0,
+      "fails": false
+    },
+    {
+      "method": "pinn",
+      "rel_l2": 1.0011479011875546,
+      "seconds": 5.647772458399777,
+      "w0": 40.0,
+      "T": 1.0,
+      "fails": true
+    },
+    {
+      "method": "best_fix",
+      "fix": "fourier",
+      "rel_l2": 0.7363874016066692,
+      "seconds": 16.191710908599635,
+      "w0": 40.0,
+      "T": 1.0,
+      "fails": true
+    },
+    {
+      "method": "ode_known",
+      "mean_abs": 3.0020436630886126e-11,
+      "max_abs": 7.857067774175164e-11,
+      "rel_l2": 1.631630864188131e-10,
+      "seconds": 0.006240665999939665,
+      "w0": 40.0,
+      "T": 1.0,
+      "fails": false
+    },
+    {
+      "method": "ode_fit",
+      "mean_abs": 2.5538146899665127e-11,
+      "max_abs": 8.873118906294053e-11,
+      "rel_l2": 1.4059352932657048e-10,
+      "seconds": 0.3864459579963295,
+      "d": 2.000000000059204,
+      "w0_fit": 40.000000000635026,
+      "w0": 40.0,
+      "T": 1.0,
+      "fails": false
+    },
+    {
+      "method": "pinn",
+      "rel_l2": 0.999989927491527,
+      "seconds": 6.7532811085999125,
+      "w0": 60.0,
+      "T": 1.0,
+      "fails": true
+    },
+    {
+      "method": "best_fix",
+      "fix": "fourier",
+      "rel_l2": 0.4436086539587175,
+      "seconds": 21.27424400000018,
+      "w0": 60.0,
+      "T": 1.0,
+      "fails": true
+    },
+    {
+      "method": "ode_known",
+      "mean_abs": 3.932551639753108e-11,
+      "max_abs": 7.846553962131964e-11,
+      "rel_l2": 2.114684882647865e-10,
+      "seconds": 0.009104875000048196,
+      "w0": 60.0,
+      "T": 1.0,
+      "fails": false
+    },
+    {
+      "method": "ode_fit",
+      "mean_abs": 4.576327112276504e-10,
+      "max_abs": 7.789409013636561e-10,
+      "rel_l2": 2.4516325703790003e-09,
+      "seconds": 0.8246750000034808,
+      "d": 1.9999999999414535,
+      "w0_fit": 60.00000000590156,
+      "w0": 60.0,
+      "T": 1.0,
+      "fails": false
+    },
+    {
+      "method": "pinn",
+      "rel_l2": 1.000003600831737,
+      "seconds": 7.255552891800107,
+      "w0": 80.0,
+      "T": 1.0,
+      "fails": true
+    },
+    {
+      "method": "best_fix",
+      "fix": "fourier",
+      "rel_l2": 0.48717901982875944,
+      "seconds": 54.47404614179904,
+      "w0": 80.0,
+      "T": 1.0,
+      "fails": true
+    },
+    {
+      "method": "ode_known",
+      "mean_abs": 2.508901121812256e-11,
+      "max_abs": 9.275302748079639e-11,
+      "rel_l2": 1.4840840806238107e-10,
+      "seconds": 0.01148737499897834,
+      "w0": 80.0,
+      "T": 1.0,
+      "fails": false
+    },
+    {
+      "method": "ode_fit",
+      "mean_abs": 0.27320577427346826,
+      "max_abs": 0.5184359313189454,
+      "rel_l2": 1.5180405204734917,
+      "seconds": 3.34976616700078,
+      "d": 2.000000002456439,
+      "w0_fit": 76.81651780144568,
+      "w0": 80.0,
+      "T": 1.0,
+      "fails": true
+    },
+    {
+      "method": "pinn",
+      "rel_l2": 0.3145757097048402,
+      "seconds": 6.995604683599777,
+      "w0": 20.0,
+      "T": 4.0,
+      "fails": true
+    },
+    {
+      "method": "best_fix",
+      "fix": "fourier",
+      "rel_l2": 2.1991282102184355,
+      "seconds": 87.43830369979987,
+      "w0": 20.0,
+      "T": 4.0,
+      "fails": true
+    },
+    {
+      "method": "ode_known",
+      "mean_abs": 4.504009940804066e-12,
+      "max_abs": 4.935252206905716e-11,
+      "rel_l2": 8.898488938738549e-11,
+      "seconds": 0.009628374999010703,
+      "w0": 20.0,
+      "T": 4.0,
+      "fails": false
+    },
+    {
+      "method": "ode_fit",
+      "mean_abs": 3.962331634508129e-12,
+      "max_abs": 4.8052173351464944e-11,
+      "rel_l2": 8.612553776513485e-11,
+      "seconds": 0.16666645900477306,
+      "d": 2.0000000000847424,
+      "w0_fit": 20.00000000018839,
+      "w0": 20.0,
+      "T": 4.0,
+      "fails": false
+    }
+  ],
+  "inverse": [
+    {
+      "n_data": 10,
+      "span": "post",
+      "noise": 0.0,
+      "pinn": {
+        "success_share": 0.36,
+        "seconds": 5.893615625001985
+      },
+      "closed_form": {
+        "success_share": 1.0,
+        "seconds": 0.0007124580006347969
+      },
+      "ode": {
+        "success_share": 1.0,
+        "seconds": 0.03273925000030431
+      }
+    },
+    {
+      "n_data": 10,
+      "span": "post",
+      "noise": 0.01,
+      "pinn": {
+        "success_share": 0.28,
+        "seconds": 5.792567832999339
+      },
+      "closed_form": {
+        "success_share": 1.0,
+        "seconds": 0.0007144590017560404
+      },
+      "ode": {
+        "success_share": 1.0,
+        "seconds": 0.03532733300016844
+      }
+    },
+    {
+      "n_data": 10,
+      "span": "post",
+      "noise": 0.05,
+      "pinn": {
+        "success_share": 0.12,
+        "seconds": 5.742731458001799
+      },
+      "closed_form": {
+        "success_share": 0.8,
+        "seconds": 0.0007391250001091976
+      },
+      "ode": {
+        "success_share": 0.8,
+        "seconds": 0.034874749999289634
+      }
+    },
+    {
+      "n_data": 30,
+      "span": "post",
+      "noise": 0.0,
+      "pinn": {
+        "success_share": 0.4,
+        "seconds": 5.866234832999908
+      },
+      "closed_form": {
+        "success_share": 1.0,
+        "seconds": 0.0007186659968283493
+      },
+      "ode": {
+        "success_share": 1.0,
+        "seconds": 0.04227070799970534
+      }
+    },
+    {
+      "n_data": 30,
+      "span": "post",
+      "noise": 0.01,
+      "pinn": {
+        "success_share": 0.4,
+        "seconds": 5.863100999999006
+      },
+      "closed_form": {
+        "success_share": 1.0,
+        "seconds": 0.0007297919983102474
+      },
+      "ode": {
+        "success_share": 1.0,
+        "seconds": 0.04152254099972197
+      }
+    },
+    {
+      "n_data": 30,
+      "span": "post",
+      "noise": 0.05,
+      "pinn": {
+        "success_share": 0.08,
+        "seconds": 5.850351334000152
+      },
+      "closed_form": {
+        "success_share": 0.4,
+        "seconds": 0.0007484999987354968
+      },
+      "ode": {
+        "success_share": 0.4,
+        "seconds": 0.0462737499983632
+      }
+    },
+    {
+      "n_data": 10,
+      "span": "full",
+      "noise": 0.0,
+      "pinn": {
+        "success_share": 0.72,
+        "seconds": 5.738334749999922
+      },
+      "closed_form": {
+        "success_share": 0.6,
+        "seconds": 0.000991292003163835
+      },
+      "ode": {
+        "success_share": 0.6,
+        "seconds": 0.11712712500229827
+      }
+    },
+    {
+      "n_data": 10,
+      "span": "full",
+      "noise": 0.01,
+      "pinn": {
+        "success_share": 0.64,
+        "seconds": 5.726941999997507
+      },
+      "closed_form": {
+        "success_share": 0.6,
+        "seconds": 0.0011072920024162158
+      },
+      "ode": {
+        "success_share": 0.72,
+        "seconds": 0.11152050000237068
+      }
+    },
+    {
+      "n_data": 10,
+      "span": "full",
+      "noise": 0.05,
+      "pinn": {
+        "success_share": 0.4,
+        "seconds": 5.747963375000836
+      },
+      "closed_form": {
+        "success_share": 0.12,
+        "seconds": 0.00115945799916517
+      },
+      "ode": {
+        "success_share": 0.12,
+        "seconds": 0.11414483399858
+      }
+    },
+    {
+      "n_data": 30,
+      "span": "full",
+      "noise": 0.0,
+      "pinn": {
+        "success_share": 0.72,
+        "seconds": 5.84892333300013
+      },
+      "closed_form": {
+        "success_share": 1.0,
+        "seconds": 0.0008218330003728624
+      },
+      "ode": {
+        "success_share": 1.0,
+        "seconds": 0.10480120900319889
+      }
+    },
+    {
+      "n_data": 30,
+      "span": "full",
+      "noise": 0.01,
+      "pinn": {
+        "success_share": 0.76,
+        "seconds": 5.871911791000457
+      },
+      "closed_form": {
+        "success_share": 1.0,
+        "seconds": 0.0008471250002912711
+      },
+      "ode": {
+        "success_share": 1.0,
+        "seconds": 0.1068010420021892
+      }
+    },
+    {
+      "n_data": 30,
+      "span": "full",
+      "noise": 0.05,
+      "pinn": {
+        "success_share": 0.68,
+        "seconds": 5.874828374999197
+      },
+      "closed_form": {
+        "success_share": 1.0,
+        "seconds": 0.0008789999992586672
+      },
+      "ode": {
+        "success_share": 1.0,
+        "seconds": 0.11398400000325637
+      }
+    }
+  ],
+  "burgers": {
+    "pinn_rel_l2": 0.005681510885901979,
+    "pinn_seconds": 62.209407683199245,
+    "fd_cells": 510,
+    "fd_rel_l2": 0.0016492192883090086,
+    "fd_seconds": 0.019832750000205124
+  },
+  "verdicts": [
+    {
+      "case": "spring, w0 = 20, T = 1",
+      "worth_it": "no: ODE solver"
+    },
+    {
+      "case": "spring, w0 = 40, T = 1",
+      "worth_it": "no: ODE solver"
+    },
+    {
+      "case": "spring, w0 = 60, T = 1",
+      "worth_it": "no: ODE solver"
+    },
+    {
+      "case": "spring, w0 = 80, T = 1",
+      "worth_it": "no: ODE solver"
+    },
+    {
+      "case": "spring, w0 = 20, T = 4",
+      "worth_it": "no: ODE solver"
+    },
+    {
+      "case": "inverse, 10 dots (post), noise 0",
+      "worth_it": "no: closed-form fit"
+    },
+    {
+      "case": "inverse, 10 dots (post), noise 0.01",
+      "worth_it": "no: closed-form fit"
+    },
+    {
+      "case": "inverse, 10 dots (post), noise 0.05",
+      "worth_it": "no: closed-form fit"
+    },
+    {
+      "case": "inverse, 30 dots (post), noise 0",
+      "worth_it": "no: closed-form fit"
+    },
+    {
+      "case": "inverse, 30 dots (post), noise 0.01",
+      "worth_it": "no: closed-form fit"
+    },
+    {
+      "case": "inverse, 30 dots (post), noise 0.05",
+      "worth_it": "no: closed-form fit"
+    },
+    {
+      "case": "inverse, 10 dots (full), noise 0",
+      "worth_it": "yes"
+    },
+    {
+      "case": "inverse, 10 dots (full), noise 0.01",
+      "worth_it": "no: ode fit"
+    },
+    {
+      "case": "inverse, 10 dots (full), noise 0.05",
+      "worth_it": "yes"
+    },
+    {
+      "case": "inverse, 30 dots (full), noise 0",
+      "worth_it": "no: closed-form fit"
+    },
+    {
+      "case": "inverse, 30 dots (full), noise 0.01",
+      "worth_it": "no: closed-form fit"
+    },
+    {
+      "case": "inverse, 30 dots (full), noise 0.05",
+      "worth_it": "no: closed-form fit"
+    },
+    {
+      "case": "Burgers",
+      "worth_it": "no: finite differences"
+    }
+  ]
+}

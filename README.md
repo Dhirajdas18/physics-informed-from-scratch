@@ -18,7 +18,8 @@ fixes, each with its paper's settings, rescue none of the failing cases and brea
 worked. Told nothing about the spring's constants, it learns them less precisely than an
 ordinary curve fit, except when the measurements are too sparse for the fit to find the right
 frequency. On Burgers' equation, the paper's PINN reaches 5.7·10⁻³ in a minute;
-finite differences reach the same error in 0.02 s.
+finite differences reach the same error in 0.02 s. Of 18 cases across the project, a PINN beat the
+classical tool in 2.
 
 ## Features
 
@@ -28,7 +29,7 @@ finite differences reach the same error in 0.02 s.
 - [x] Published fixes: Fourier features, loss balancing by learning-rate annealing, causal training, each with its paper's settings, on the failing cases
 - [x] Learning unknown constants from noisy measurements, against a closed-form curve fit and an ODE-solver fit, from the same 5 starting guesses
 - [x] A PDE, Burgers' equation: the paper's PINN setup against a finite-difference solver and the exact Hopf–Cole solution, accuracy and time
-- [ ] When it is worth it: every method side by side, with accuracy and time
+- [x] When it is worth it: every case next to the classical tool for the same job, with accuracy and time
 
 ## Findings
 
@@ -363,6 +364,49 @@ awkward geometry, or measurements mixed in, as in the last topic.
 **In the lab** a slider moves through time and draws the exact solution, the PINN's seed-0 answer
 and the 255-cell finite-difference answer, with each one's error at that time.
 
+### When it is worth it: in 2 of 18 cases here, a PINN beat the classical tool
+
+Every case from topics 3 to 6 next to the classical tool for the same job. The two spring rows
+that are new here run on the same 10 dots as the network:
+
+- **ODE solver, d and ω0 known:** the network was told the equation, so the fair rival is told it
+  too. It finds the start position and speed that best fit the 10 dots (a linear least-squares
+  problem) and solves the equation from there.
+- **ODE fit, d and ω0 unknown:** the same, but it also has to find d and ω0. It runs from topic 5's
+  5 fixed starts, and the start with the lowest misfit on the 10 dots is kept.
+
+![The spring cases: error after the last dot, four methods](docs/t7_summary.png)
+
+| Case | PINN | best published fix | ODE solver, constants known | ODE fit, constants unknown |
+|---|---|---|---|---|
+| ω0 = 20, T = 1 (the post's) | 0.040, 5.4 s | 1.43 (Fourier), 14 s | 8·10⁻¹¹, 0.004 s | 8·10⁻¹¹, 0.17 s |
+| ω0 = 40, T = 1 | 1.00, 5.6 s | 0.74 (Fourier), 16 s | 2·10⁻¹⁰, 0.006 s | 1·10⁻¹⁰, 0.39 s |
+| ω0 = 60, T = 1 | 1.00, 6.8 s | 0.44 (Fourier), 21 s | 2·10⁻¹⁰, 0.009 s | 2·10⁻⁹, 0.84 s |
+| ω0 = 80, T = 1 | 1.00, 7.3 s | 0.49 (Fourier), 55 s | 1·10⁻¹⁰, 0.012 s | **1.52**, 3.6 s |
+| ω0 = 20, T = 4 | 0.315, 7.0 s | 2.20 (Fourier), 87 s | 9·10⁻¹¹, 0.010 s | 9·10⁻¹¹, 0.18 s |
+
+Errors are relative L2 after the last dot, the network columns as 5-seed means; times are on
+this laptop's CPU. A run fails above 0.3.
+
+- **Told the same equation, the solver is exact and 600 to 1,400 times faster.** Its error is at
+  rounding level in every case, including the four where the network gives up.
+- **The ODE fit fails once, at ω0 = 80, for the same reason as topic 5.** The 10 dots are 0.04 s
+  apart, and a spring at ω0 = 80 completes about half a swing between two dots. The fit settles on
+  ω0 = 76.8, a different frequency that passes through the same 10 dots. Without d and ω0, nothing
+  can tell those two motions apart from these dots.
+- **Learning d and ω0 from data (topic 5, 12 settings × 25 runs):** the network had the better
+  success share in 2: 10 dots across the whole second, with no noise (72% against 60%) and with
+  the most noise (40% against 12%). Those are the aliased layouts, where the fits lock onto the
+  wrong frequency. In the other 10 settings the closed-form or ODE fit wins, often 100% against
+  under 40%. The closed-form fit takes about 1 ms and the ODE fit 33 to 117 ms; the network about 6 s.
+- **Burgers' equation:** finite differences on 510 cells match the network's mean error in 0.02 s
+  against 62 s.
+
+Both settings the network won had too few points to pin down the frequency, and the fits
+locked onto the wrong one. Everywhere a classical tool could see the problem clearly, it was more
+accurate and thousands of times faster. These are small, well-posed test problems; the usual case
+made for PINNs (many dimensions, irregular geometry, mixed data and physics) was not tested.
+
 ### The NumPy network and PyTorch agree
 
 - **Data loss:** the forward pass, backpropagation and Adam by hand (`pinn/numpy_mlp.py`) match
@@ -393,6 +437,7 @@ uv run pinn report 3      # 85 more networks (17 settings × 5 seeds) if not cac
 uv run pinn report 4      # 200 more networks if not cached, about 1.5 hours
 uv run pinn report 5      # 325 networks learning d and ω0 if not cached, about 35 minutes
 uv run pinn report 6      # 10 Burgers networks if not cached, about 13 minutes
+uv run pinn report 7      # the wrap-up table from reports 4 to 6, about 10 seconds
 ```
 
 ```python

@@ -41,6 +41,14 @@ def ode(t: np.ndarray, y: np.ndarray, d0: float, w00: float) -> dict:
 
     r = least_squares(resid, [ys[0], 0.0, d0, w00],
                       bounds=([-np.inf, -np.inf, 0, 0], [np.inf] * 4))
-    _, _, d, w0 = r.x
-    return {"d": float(d), "w0": float(w0), "cost": float(r.cost),
-            "seconds": time.perf_counter() - start}
+    x0, v0, d, w0 = r.x
+    return {"d": float(d), "w0": float(w0), "x0": float(x0), "v0": float(v0),
+            "cost": float(r.cost), "seconds": time.perf_counter() - start}
+
+
+def ode_curve(fit: dict, t: np.ndarray) -> np.ndarray:
+    """The fitted spring's motion on t (t starts at 0)."""
+    d, w0 = fit["d"], fit["w0"]
+    sol = solve_ivp(lambda _, z: [z[1], -2 * d * z[1] - w0**2 * z[0]], (0.0, t[-1]),
+                    [fit["x0"], fit["v0"]], method="DOP853", t_eval=t, rtol=1e-10, atol=1e-12)
+    return sol.y[0]
