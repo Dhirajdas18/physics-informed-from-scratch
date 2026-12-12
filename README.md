@@ -17,7 +17,8 @@ and the physics-informed network gives up: it outputs a flat line, on every seed
 fixes, each with its paper's settings, rescue none of the failing cases and break the case that
 worked. Told nothing about the spring's constants, it learns them less precisely than an
 ordinary curve fit, except when the measurements are too sparse for the fit to find the right
-frequency.
+frequency. On Burgers' equation, the paper's PINN reaches 5.7·10⁻³ in a minute;
+finite differences reach the same error in 0.02 s.
 
 ## Features
 
@@ -26,7 +27,7 @@ frequency.
 - [x] Where it breaks: a stiffer spring, a longer time span, the weight of the physics term and the number of points where it is checked, against a failure rule fixed in advance
 - [x] Published fixes: Fourier features, loss balancing by learning-rate annealing, causal training, each with its paper's settings, on the failing cases
 - [x] Learning unknown constants from noisy measurements, against a closed-form curve fit and an ODE-solver fit, from the same 5 starting guesses
-- [ ] A PDE, Burgers' equation, against a finite-difference solver
+- [x] A PDE, Burgers' equation: the paper's PINN setup against a finite-difference solver and the exact Hopf–Cole solution, accuracy and time
 - [ ] When it is worth it: every method side by side, with accuracy and time
 
 ## Findings
@@ -308,6 +309,60 @@ at many more times than there are measurements, fills the gaps.
 d = 3, ω0 = 15 and the readout shows what it learned. On the 10 default dots, seed 0 gives
 d = 2.16 and ω0 = 19.86.
 
+### A PDE, Burgers' equation: finite differences reach the same error about 3,000 times faster
+
+The example that made PINNs famous (Raissi, Perdikaris, Karniadakis 2017, sec. 2.1): a wave that
+steepens into a near-shock at x = 0.
+
+$$u_t + u\,u_x - \frac{0.01}{\pi}\,u_{xx} = 0, \quad x \in [-1, 1],\ t \in [0, 1], \quad u(0, x) = -\sin \pi x, \quad u(t, \pm 1) = 0$$
+
+The network runs in the paper's setup, checked against both the paper's text and the authors'
+code: 9 layers of 20 tanh units (3,021 weights); 100 training points drawn from the initial and
+boundary values; 10,000 Latin-hypercube points where the equation is checked; loss = data MSE +
+mean residual²; SciPy's L-BFGS-B with the authors' options. The paper reports a relative L2 error
+of 6.7·10⁻⁴ after about 60 s on a GPU.
+
+- **Reference:** the exact solution by the Hopf–Cole formula, computed here by quadrature on the
+  authors' grid (256 x × 100 t). On a one-off check it matched the authors' own data file to
+  4·10⁻¹¹.
+- **Finite differences:** method of lines, second-order central differences, SciPy's BDF
+  integrator. Its error falls by 4 each time the grid doubles, the second-order rate.
+- **Second network row:** the spring's network and optimiser (2-32-32-32-1, Adam 1e-3, 20,000
+  steps) on the same points, to show how much the paper's choices matter.
+
+![Error against wall time](docs/t6_cost.png)
+
+| Method (5 seeds: mean, min to max) | relative L2 vs exact | wall time |
+|---|---|---|
+| PINN, Raissi's setup (L-BFGS) | 5.7·10⁻³ (7.7·10⁻⁴ to 1.0·10⁻²) | 62 s (40 to 89) |
+| PINN, spring defaults (Adam) | 0.23 (0.055 to 0.58) | 91 s (90 to 93) |
+| Finite differences, 255 cells | 6.4·10⁻³ | 0.012 s |
+| Finite differences, 510 cells | 1.6·10⁻³ | 0.020 s |
+| Finite differences, 1,020 cells | 4.1·10⁻⁴ | 0.034 s |
+| Finite differences, 16,320 cells | 1.6·10⁻⁶ | 0.60 s |
+
+![u(x) at three times: exact, PINN seed 0 and finite differences on 255 cells](docs/t6_snapshots.png)
+
+- **The PINN works, as the paper says.** Its best seed reaches 7.7·10⁻⁴, close to the paper's
+  6.7·10⁻⁴, and its curves sit on the exact ones at the scale of the snapshots. Across 5 seeds the
+  error spreads over a factor of 13; the paper reports one run.
+- **Finite differences match it about 3,000 times faster.** The coarsest grid at or below the PINN's mean
+  error is 510 cells, at 0.020 s against 62 s. 1,020 cells beat the PINN's best seed in 0.034 s,
+  and the finite-difference error keeps falling with the grid, to 1.6·10⁻⁶ in 0.6 s.
+- **L-BFGS stops on its own long before its limit.** Every run ended on SciPy's rule "relative
+  reduction of f ≤ factr·epsmch" after 3,285 to 7,033 iterations, out of the 50,000 allowed: the
+  loss stopped improving by more than machine precision. Retraining gives the same numbers to the
+  last digit.
+- **The paper's choices matter.** The spring's smaller network with Adam ends 40 times worse on
+  average (0.23), in more time.
+
+This is the friendliest case for finite differences: one space dimension, a known equation, a
+simple domain. The case for a PINN rests on what this topic does not test, such as many dimensions,
+awkward geometry, or measurements mixed in, as in the last topic.
+
+**In the lab** a slider moves through time and draws the exact solution, the PINN's seed-0 answer
+and the 255-cell finite-difference answer, with each one's error at that time.
+
 ### The NumPy network and PyTorch agree
 
 - **Data loss:** the forward pass, backpropagation and Adam by hand (`pinn/numpy_mlp.py`) match
@@ -337,6 +392,7 @@ uv run pinn report 2      # 5 physics-informed networks if not cached (about 6 s
 uv run pinn report 3      # 85 more networks (17 settings × 5 seeds) if not cached, about 10 minutes
 uv run pinn report 4      # 200 more networks if not cached, about 1.5 hours
 uv run pinn report 5      # 325 networks learning d and ω0 if not cached, about 35 minutes
+uv run pinn report 6      # 10 Burgers networks if not cached, about 13 minutes
 ```
 
 ```python
@@ -356,6 +412,7 @@ report.errors(x_hat, spring.exact(t), mask)         # mean |error|, max |error|,
 | `pinn/spring.py` | The spring: exact solution, evaluation grid, the 10 measurement times |
 | `pinn/models.py` | The network in PyTorch (1 → 32 → 32 → 32 → 1, tanh), and the same behind 256 Fourier features |
 | `pinn/numpy_mlp.py` | The same network by hand in NumPy: forward pass, x′ and x″ with respect to t, backpropagation of the data and physics losses, PyTorch's Adam step |
+| `pinn/burgers.py` | Burgers' equation: exact solution by Hopf–Cole quadrature, the finite-difference solver, and the PINN in the paper's setup |
 | `pinn/fits.py` | The classical baselines for learning d and ω0: closed-form and ODE-solver least squares |
 | `pinn/train.py` | Full-batch Adam on CPU, data-only or physics-informed; weights cached per settings and seed in `runs/` |
 | `pinn/report.py`, `pinn/cli.py` | `pinn report <topic>`: charts and the numbers behind them in `docs/` |
@@ -366,6 +423,8 @@ report.errors(x_hat, spring.exact(t), mask)         # mean |error|, max |error|,
 - **No lucky seed.** Every number is over 5 seeds, with the range; the lab and charts show seed 0.
 - Idea from a Neuron post ("Teach a net physics"). The setup (d = 2, ω0 = 20, 10 early points)
   follows Ben Moseley's [harmonic-oscillator-pinn](https://github.com/benmoseley/harmonic-oscillator-pinn)
-  (MIT). Code and numbers here are our own.
+  (MIT). The Burgers setup follows Raissi, Perdikaris and Karniadakis,
+  [arXiv:1711.10561](https://arxiv.org/abs/1711.10561), and their code
+  ([maziarraissi/PINNs](https://github.com/maziarraissi/PINNs), MIT). Code and numbers here are our own.
 
 MIT licence.

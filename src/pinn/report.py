@@ -57,10 +57,14 @@ def _strict(v):
     return None if isinstance(v, float) and math.isnan(v) else v
 
 
+def _write_json(path: Path, obj, null_nan: bool = True, **kw) -> None:
+    """Strict JSON: NaN becomes null (null_nan) or raises, never a bare NaN."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(_strict(obj) if null_nan else obj, allow_nan=False, **kw) + "\n")
+
+
 def _save(name: str, out: dict) -> dict:
-    DATA.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(_strict(out), indent=2, allow_nan=False)
-    (DATA / f"{name}.json").write_text(text + "\n")
+    _write_json(DATA / f"{name}.json", out, indent=2)
     return out
 
 
@@ -382,3 +386,57 @@ def t5(**overrides) -> dict:
     plots.inverse_success(cells, NOISES, LAYOUTS, INVERSE_METHODS, FIGS / "t5_success.png")
     plots.inverse_paths(paths, spring.D, spring.W0, FIGS / "t5_paths.png")
     return _save("t5", out)
+
+
+FD_CELLS = (64, 128, 255, 510, 1020, 2040, 4080, 8160, 16320)
+SNAP_T = (0.25, 0.50, 0.75)  # the paper's Fig. 1 snapshots
+
+
+def t6(budget: int | None = None) -> dict:
+    """Burgers vs exact: Raissi's PINN (L-BFGS), spring-default net (Adam), finite differences."""
+    from pinn import burgers
+
+    FIGS.mkdir(parents=True, exist_ok=True)
+    x, t = burgers.grid()
+    ref = burgers.exact(x, t)
+    fd = []
+    for n in FD_CELLS:
+        runs = [burgers.fd_solve(n, t) for _ in range(3)]
+        fd.append({"cells": n, "rel_l2": burgers.rel_l2(runs[0]["u"], ref),
+                   "seconds": float(np.median([r["seconds"] for r in runs]))})
+    nets, seed0 = {}, {}
+    for method in ("lbfgs", "adam"):
+        rows = []
+        for seed in SEEDS:
+            run = burgers.get(method, seed, budget)
+            u = burgers.predict(run["net"], x, t)
+            rows.append({"seed": seed, "rel_l2": burgers.rel_l2(u, ref),
+                         "seconds": run["seconds"], "iterations": run["iterations"],
+                         "stop": run["stop"]})
+            if seed == 0:
+                seed0[method] = u
+        nets[method] = {"summary": summary(rows, ("rel_l2", "seconds", "iterations")), "runs": rows}
+    target = nets["lbfgs"]["summary"]["rel_l2"]["mean"]
+    match = next((r for r in fd if r["rel_l2"] <= target), None)
+    fd255 = burgers.fd_solve(255, t)["u"]
+    out = {"setup": {"nu": burgers.NU, "n_u": burgers.N_U, "n_f": burgers.N_F,
+                     "layers": burgers.LAYERS, "lbfgs": burgers.LBFGS, "adam": burgers.ADAM,
+                     "eval_grid": "x 256 on [-1, 1], t 100 on [0, 0.99]"},
+           "paper_rel_l2": 6.7e-4, "fd": fd, "nets": nets, "coarsest_fd_matching_lbfgs": match}
+    def rows(u):  # (t, x) rows for the lab, 3 decimals (drawing only)
+        return np.round(u.T, 3).tolist()
+
+    def errs(u):  # per-time error from full precision (rounding would swamp the small ones)
+        return [float(f"{burgers.rel_l2(u[:, j], ref[:, j]):.3g}") for j in range(len(t))]
+
+    # a NaN must fail here, not break the page after deploy
+    _write_json(Path("site/data/burgers.json"),
+                {"x": np.round(x, 5).tolist(), "t": np.round(t, 2).tolist(), "exact": rows(ref),
+                 "pinn": rows(seed0["lbfgs"]), "fd255": rows(fd255),
+                 "err": {"pinn": errs(seed0["lbfgs"]), "fd255": errs(fd255)}},
+                null_nan=False, separators=(",", ":"))
+    plots.burgers_snapshots(x, t, ref, {"PINN (Raissi's setup), seed 0": seed0["lbfgs"],
+                                        "finite differences, 255 cells": fd255},
+                            SNAP_T, FIGS / "t6_snapshots.png")
+    plots.burgers_cost(fd, nets, FIGS / "t6_cost.png")
+    return _save("t6", out)

@@ -1,6 +1,7 @@
 import json
 
 import numpy as np
+import pytest
 
 from pinn import report, train
 
@@ -175,3 +176,33 @@ def test_t5_shape(tmp_path, monkeypatch):
     json.loads((tmp_path / "data" / "t5.json").read_text())
     for name in ("t5_success.png", "t5_paths.png"):
         assert (tmp_path / "figs" / name).exists()
+
+
+def test_t6_shape(tmp_path, monkeypatch):
+    monkeypatch.setattr(train, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(report, "DATA", tmp_path / "data")
+    monkeypatch.setattr(report, "FIGS", tmp_path / "figs")
+    monkeypatch.setattr(report, "SEEDS", range(1))
+    monkeypatch.setattr(report, "FD_CELLS", (128, 255, 510))
+    monkeypatch.chdir(tmp_path)
+    out = report.t6(budget=3)
+    assert [r["cells"] for r in out["fd"]] == [128, 255, 510]
+    assert out["fd"][2]["rel_l2"] < out["fd"][1]["rel_l2"] < out["fd"][0]["rel_l2"]
+    assert set(out["nets"]) == {"lbfgs", "adam"}
+    lab = json.loads((tmp_path / "site/data/burgers.json").read_text())
+    assert len(lab["t"]) == 100 and len(lab["exact"][0]) == 256 and len(lab["pinn"]) == 100
+    # per-time errors from full precision, not from the rounded arrays
+    from pinn import burgers
+    x, t = burgers.grid()
+    fd = burgers.fd_solve(255, t)["u"]
+    ref = burgers.exact(x, t)
+    assert lab["err"]["fd255"][0] < 1e-12  # same start, rounding only
+    assert lab["err"]["fd255"][1] == pytest.approx(burgers.rel_l2(fd[:, 1], ref[:, 1]), rel=1e-3)
+    assert lab["err"]["fd255"][1] > 1e-6
+    for name in ("t6_snapshots.png", "t6_cost.png"):
+        assert (tmp_path / "figs" / name).exists()
+
+
+def test_lab_json_refuses_nan(tmp_path):
+    with pytest.raises(ValueError):
+        report._write_json(tmp_path / "x.json", {"a": [1.0, float("nan")]}, null_nan=False)

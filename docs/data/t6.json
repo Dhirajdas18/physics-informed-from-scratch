@@ -1,0 +1,199 @@
+{
+  "setup": {
+    "nu": 0.003183098861837907,
+    "n_u": 100,
+    "n_f": 10000,
+    "layers": [
+      2,
+      20,
+      20,
+      20,
+      20,
+      20,
+      20,
+      20,
+      20,
+      1
+    ],
+    "lbfgs": {
+      "maxiter": 50000,
+      "maxcor": 50,
+      "maxls": 50,
+      "ftol": 2.220446049250313e-16
+    },
+    "adam": {
+      "width": 32,
+      "depth": 3,
+      "lr": 0.001,
+      "steps": 20000
+    },
+    "eval_grid": "x 256 on [-1, 1], t 100 on [0, 0.99]"
+  },
+  "paper_rel_l2": 0.00067,
+  "fd": [
+    {
+      "cells": 64,
+      "rel_l2": 0.071786009060558,
+      "seconds": 0.009941624997736653
+    },
+    {
+      "cells": 128,
+      "rel_l2": 0.029601944908087784,
+      "seconds": 0.011265583001659252
+    },
+    {
+      "cells": 255,
+      "rel_l2": 0.006390585161664521,
+      "seconds": 0.012227791001350852
+    },
+    {
+      "cells": 510,
+      "rel_l2": 0.0016492192883090086,
+      "seconds": 0.019832750000205124
+    },
+    {
+      "cells": 1020,
+      "rel_l2": 0.000408215342683512,
+      "seconds": 0.03346041699842317
+    },
+    {
+      "cells": 2040,
+      "rel_l2": 0.00010170014011698582,
+      "seconds": 0.06600420799804851
+    },
+    {
+      "cells": 4080,
+      "rel_l2": 2.540255228330881e-05,
+      "seconds": 0.09668641700045555
+    },
+    {
+      "cells": 8160,
+      "rel_l2": 6.349093453955079e-06,
+      "seconds": 0.6246067079991917
+    },
+    {
+      "cells": 16320,
+      "rel_l2": 1.5889140636377252e-06,
+      "seconds": 0.5980483329985873
+    }
+  ],
+  "nets": {
+    "lbfgs": {
+      "summary": {
+        "rel_l2": {
+          "mean": 0.005681510885901979,
+          "min": 0.0007737237169330951,
+          "max": 0.010073676234771697
+        },
+        "seconds": {
+          "mean": 62.209407683199245,
+          "min": 39.72253391599952,
+          "max": 88.69187391699961
+        },
+        "iterations": {
+          "mean": 4989.4,
+          "min": 3285.0,
+          "max": 7033.0
+        }
+      },
+      "runs": [
+        {
+          "seed": 0,
+          "rel_l2": 0.010073676234771697,
+          "seconds": 64.76080979199833,
+          "iterations": 5133,
+          "stop": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH"
+        },
+        {
+          "seed": 1,
+          "rel_l2": 0.0076705465978508264,
+          "seconds": 53.13400483299847,
+          "iterations": 4246,
+          "stop": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH"
+        },
+        {
+          "seed": 2,
+          "rel_l2": 0.0023831135058967746,
+          "seconds": 88.69187391699961,
+          "iterations": 7033,
+          "stop": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH"
+        },
+        {
+          "seed": 3,
+          "rel_l2": 0.007506494374057504,
+          "seconds": 39.72253391599952,
+          "iterations": 3285,
+          "stop": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH"
+        },
+        {
+          "seed": 4,
+          "rel_l2": 0.0007737237169330951,
+          "seconds": 64.73781595800028,
+          "iterations": 5250,
+          "stop": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH"
+        }
+      ]
+    },
+    "adam": {
+      "summary": {
+        "rel_l2": {
+          "mean": 0.22615867866447403,
+          "min": 0.054813811255204424,
+          "max": 0.5800313093150596
+        },
+        "seconds": {
+          "mean": 91.13696891679865,
+          "min": 90.19673712499934,
+          "max": 92.89883287499833
+        },
+        "iterations": {
+          "mean": 20000.0,
+          "min": 20000.0,
+          "max": 20000.0
+        }
+      },
+      "runs": [
+        {
+          "seed": 0,
+          "rel_l2": 0.5800313093150596,
+          "seconds": 92.89883287499833,
+          "iterations": 20000,
+          "stop": "step budget"
+        },
+        {
+          "seed": 1,
+          "rel_l2": 0.1661451932185204,
+          "seconds": 91.5100441249997,
+          "iterations": 20000,
+          "stop": "step budget"
+        },
+        {
+          "seed": 2,
+          "rel_l2": 0.054813811255204424,
+          "seconds": 90.68556849999732,
+          "iterations": 20000,
+          "stop": "step budget"
+        },
+        {
+          "seed": 3,
+          "rel_l2": 0.12058643613865197,
+          "seconds": 90.39366195899856,
+          "iterations": 20000,
+          "stop": "step budget"
+        },
+        {
+          "seed": 4,
+          "rel_l2": 0.20921664339493365,
+          "seconds": 90.19673712499934,
+          "iterations": 20000,
+          "stop": "step budget"
+        }
+      ]
+    }
+  },
+  "coarsest_fd_matching_lbfgs": {
+    "cells": 510,
+    "rel_l2": 0.0016492192883090086,
+    "seconds": 0.019832750000205124
+  }
+}

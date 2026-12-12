@@ -107,3 +107,4 @@ export function learnedText(c, trueD, trueW0, start) {
       + ` starting from d = ${start.d0}, ω0 = ${start.w00}.`
     : "";
 }
+

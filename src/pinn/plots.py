@@ -290,3 +290,45 @@ def inverse_paths(paths: list, d: float, w0: float, path: Path) -> None:
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
+
+
+def burgers_snapshots(x, t, ref, others: dict, at, path: Path) -> None:
+    """u(x) at a few times: exact (grey band) and each method's line."""
+    style()
+    fig, axes = plt.subplots(1, len(at), figsize=(11, 3.4), sharey=True)
+    styles = [(SERIES[0], "-"), (SERIES[1], (0, (5, 4)))]
+    for ax, ti in zip(axes, at, strict=True):
+        j = int(np.argmin(np.abs(t - ti)))
+        ax.plot(x, ref[:, j], color=TRUE, lw=5, solid_capstyle="round", label="exact")
+        for (name, u), (c, ls) in zip(others.items(), styles, strict=False):
+            ax.plot(x, u[:, j], color=c, lw=1.5, ls=ls, label=name)
+        ax.set(title=f"t = {t[j]:.2f}", xlabel="x", xlim=(-1, 1))
+    axes[0].set_ylabel("u")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", ncol=3, frameon=False)
+    fig.tight_layout(rect=(0, 0, 1, 0.88))
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def burgers_cost(fd: list, nets: dict, path: Path) -> None:
+    """Error against wall time: the finite-difference grids as a line, each trained net as a dot."""
+    style()
+    fig, ax = plt.subplots(figsize=(8, 4))
+    ax.plot([r["seconds"] for r in fd], [r["rel_l2"] for r in fd], color=SERIES[1], marker="o",
+            ms=5, lw=1.5, label="finite differences (cells labelled)")
+    for r in fd:
+        ax.annotate(f"{r['cells']:,}", (r["seconds"], r["rel_l2"]), xytext=(5, 3),
+                    textcoords="offset points", fontsize=8, color=TEXT_2)
+    names = {"lbfgs": ("PINN, Raissi's setup (L-BFGS)", SERIES[0]),
+             "adam": ("PINN, spring defaults (Adam)", SERIES[2])}
+    for m, v in nets.items():
+        ax.scatter([r["seconds"] for r in v["runs"]], [r["rel_l2"] for r in v["runs"]],
+                   color=names[m][1], s=36, label=names[m][0], zorder=3)
+    ax.set(xscale="log", yscale="log", xlabel="wall time (s, this laptop's CPU)",
+           ylabel="relative L2 error vs exact")
+    ax.legend(frameon=False, fontsize=9)
+    ax.set_title("Burgers: error against time (5 seeds per net)")
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)

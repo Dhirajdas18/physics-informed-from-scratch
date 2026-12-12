@@ -82,7 +82,25 @@
       and learns both along with its weights; the readout shows what it found. Fourier features, the third fix in the
       write-up, are left out here: with 256 frequencies each training step took 3 times as long in the Python
       version.</p>
+    <section class="pde" aria-labelledby="pde-title">
+      <h2 id="pde-title">A PDE: Burgers' equation</h2>
+      <p class="intro">A wave that steepens into a near-shock at x = 0. Raissi's physics-informed
+        net, trained here with his settings (L-BFGS, 10,000 physics points), against a plain
+        finite-difference solve on 255 cells and the exact solution. Drag the slider through time.</p>
+      <figure>
+        <ul class="legend" aria-hidden="true">
+          <li><span class="key truth"></span>exact</li>
+          <li><span class="key pinn"></span>physics-informed net (seed 0)</li>
+          <li><span class="key net"></span>finite differences, 255 cells</li>
+        </ul>
+        <canvas id="burgers" role="img" aria-label="u against x at the chosen time for the three methods"></canvas>
+      </figure>
+      <label class="slider">Time t = <span id="burgers-t-value">0.00</span>
+        <input id="burgers-t" type="range" min="0" max="99" value="0" step="1"></label>
+      <p id="burgers-result" class="readout" aria-live="polite"></p>
+    </section>
   </main>
   <script type="module" src="lab.js"></script>
+  <script type="module" src="burgers.js"></script>
 </body>
 </html>
